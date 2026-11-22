@@ -1,0 +1,223 @@
+# 02 — Configuration & Permissions-to-Act
+
+Design and implementation notes for configuration storage, who may configure the bot,
+and the permissions required for each action. This document assumes the decisions in
+`00_init.md` and `01_sources.md`; cross-references point to the source-verified facts.
+Verified as of: 2026-11-22.
+
+---
+
+## 1. Decisions already made (do not re-litigate)
+
+- **Backend — pure JSON, no database.** One file per guild, in the mounted data volume
+  (`01_sources.md` §6/§7). No MySQL/DB layer now; the on-disk JSON is the single source
+  of truth and a DB could layer on top later without changing the format.
+- **Persistence — mounted volume.** `-v $PWD/data:/app/data` (or Podman equivalent) so
+  config survives restarts. Secrets (bot token) are mounted separately, never baked in.
+  (`01_sources.md` §6)
+- **Config surface is per-guild.** Each guild has its own log channel, actions, bypass
+  roles, and optional admin role.
+
+---
+
+## 2. Per-guild JSON schema
+
+Current schema version is **1**. Include a `schema_version` field so future migrations
+are safe. All Discord IDs are **snowflakes (64-bit)**.
+
+```json
+{
+  "schema_version": 1,
+  "enabled": true,
+  "admin_role_id": null,
+  "bypass_roles": [111111111111111111, 222222222222222222],
+  "log_channel_id": 333333333333333333,
+  "actions": {
+    "delete": true,
+    "ping": false,
+    "dm": false,
+    "mute": false,
+    "kick": false
+  }
+}
+```
+
+### Field reference
+
+| Field            | Type              | Required | Default | Meaning |
+| ---------------- | ----------------- | -------- | ------- | ------- |
+| `schema_version` | int               | yes      | 1       | Schema revision for forward-compatible migrations. |
+| `enabled`        | bool              | no       | `true`  | Toggle scanning for the guild without wiping config. |
+| `admin_role_id`  | int \| null       | no       | `null`  | Optional role that may also configure. `null` → fall back to Administrator / MANAGE_GUILD. |
+| `bypass_roles`   | int[]             | no       | `[]`    | Role IDs whose members are scanned by no one (bypass filter). |
+| `log_channel_id` | int \| null       | no       | `null`  | Where triggers are logged. `null` → log in-channel if configured. |
+| `actions`        | object of bools   | no       | all false | Any subset enabled = the actions run on a trigger. See §4. |
+
+`→ decision`: `actions` is a **boolean object**, not a list, so "any combo" is a matter
+of setting the relevant flags. The `"none"` / log-only case is simply *no action flags
+set* (plus logging).
+
+### ⚠ Gotcha — 64-bit IDs and JSON
+
+Snowflakes exceed `2**53`, so they are **not** safe as JSON numbers under a 53-bit-precision
+parser (e.g. default JavaScript). Python's `json` reads/writes 64-bit ints natively, so a
+Python-only toolchain is fine — but if any non-Python tool ever reads the config file, use a
+big-int-aware parser or store IDs as strings. **Recommendation:** keep them as integers in
+Python; document that external readers need big-int support.
+
+---
+
+## 3. Who may configure — "permissions to act" (config commands)
+
+A user may run config/bypass commands if **all** of:
+- they are a real member (not a bot/webhook), and
+- they are authorized: **Administrator** OR **MANAGE_GUILD** permission, OR they hold
+  `admin_role_id` (if set), and
+- (if `admin_role_id` is set) that role exists in the guild.
+
+`→ decision`: implement as a helper `can_configure(member) -> bool`:
+
+```python
+from discord import Member
+
+def can_configure(guild: "Guild", member: Member) -> bool:
+    if member.is_gateway_bot():
+        return False  # never trust bots/webhooks to configure
+    if member.admin:
+        return True
+    if member.permissions_in(guild.primary_channel).manage_guild:
+        return True
+    if guild.settings.admin_role_id:
+        return guild.settings.member_has_role(member, guild.settings.admin_role_id)
+    return False
+```
+
+`→ decision`: **validate the configured `admin_role_id` exists before saving**; reject
+unknown role IDs so a typo silently disables the "role can configure" path instead of
+failing later.
+
+⚠ gotcha: `member.admin` is the raw Administrator bit and is **not** affected by role
+hierarchy — a low-role admin is still an admin. Combined with `manage_guild`, these are
+fine for *config* access. But for **bot actions** (deleting/muting/etc.) you must honor
+role hierarchy — see §5.
+
+---
+
+## 4. Actions and their permission bits
+
+Each action maps to exactly one Discord permission bit (verified against the current
+permission topic in `01_sources.md` §4). The bot checks the bit *for itself* before
+acting — it does not assume the configured role grants it.
+
+| Action        | discord.py flag            | Current bit              | Notes |
+| ------------- | -------------------------- | ------------------------ | ----- |
+| `delete`      | `manage_messages`          | `MANAGE_MESSAGES` 1<<13  | Deletes the offending message. |
+| `ping`        | `send_messages`            | `SEND_MESSAGES` 1<<11    | Reply in-channel (or send in the log channel). |
+| `dm`          | *(no permission bit)*      | —                        | DMs the member; no server permission needed. See gotcha. |
+| `mute`        | `moderate_members`         | `MODERATE_MEMBERS` 1<<40 | Timed-out member. **Not** the legacy voice `MUTE_MEMBERS` (1<<22). |
+| `kick`        | `kick_members`             | `KICK_MEMBERS` 1<<1      | |
+| `ban`         | `ban_members`              | `BAN_MEMBERS` 1<<2       | |
+
+`→ decision`: implement one checker per action that asks the channel/guild for the bot's
+own permission, e.g.:
+
+```python
+perms = channel.permissions_for(guild.me)
+if actions.mute and not perms.moderate_members:
+    # skip mute (and log the skipped action) — do not raise
+```
+
+⚠ gotcha (DM): **no permission bit** governs DMing a member, but Discord's privacy
+settings can block the DM anyway (e.g. "Direct Messages from all members" is off and the
+member servers-with-the-bot is a member, not a friend). A DM action can fail at send
+time; catch and log it rather than failing the whole action set.
+
+⚠ gotcha (hierarchy): deleting a message a member **posted themselves** only needs
+`MANAGE_MESSAGES`. Deleting *another member's* message needs `MANAGE_MESSAGES` **and**
+the bot's role above that member's role. Muting/kicking/banning additionally require the
+bot's role to sit **above** the target member's highest role. See §5.
+
+---
+
+## 5. Role hierarchy & overwrite gotchas
+
+`→ decision`: before any permission-based action, confirm the bot's role rank is above
+the target member's highest role. `discord.Guild.me.roles` is sorted highest→lowest; the
+bot is above a member if `guild.me.position > member.position` (or the member is not in a
+role, or role equals).
+
+⚠ gotcha: plain permission *bit* checks ignore two things that can quietly revoke
+ability:
+- **Role hierarchy** — a member with `MANAGE_MESSAGES` but a higher role than the bot can
+  still not have their messages deleted / cannot be kicked.
+- **Channel overwrites** — an explicit deny (or an allow that hasn't been granted to the
+  bot role) overrides the role's default bits. Use `channel.permissions_for(bot)` /
+  `guild.permissions_for(member)` (which apply the `compute_permissions` algorithm
+  including overwrites), not the raw `Permissions` flags.
+
+Read the "Permission Overwrites" and "Permission Hierarchy" sections of the Discord
+permissions topic (`01_sources.md` §4) when implementing the checks.
+
+---
+
+## 6. Config command surface
+
+All commands are **slash commands** (`discord.appcommands`), registered on
+`bot.tree` (see `04_architecture.md` §1). Slash commands are required here, not
+optional: they do not depend on `MESSAGE_CONTENT`, and a prefix-command bot relying on
+Message Content for parsing is not verifiable (`04_architecture.md` §1). In discord.py,
+`interaction.user` is the invoking member, so the config gate reuses `can_configure`:
+
+```python
+@ac.command(name="setup", description="Configure the bot for this guild")
+async def setup(interaction: discord.Interaction):
+    if not can_configure(interaction.guild, interaction.user):
+        await interaction.response.send_message("Missing permissions", ephemeral=True)
+        return
+    ...
+```
+
+Recommended commands (all gated by `can_configure`, unless noted):
+
+- `ewa setup` — set log channel, action flags, bypass roles, admin role in one go.
+- `ewa config log <#channel>` — set/clear the log channel.
+- `ewa config actions <delete,ping,dm,mute,kick>` — set the enabled action subset.
+- `ewa bypass add <role>` / `ewa bypass remove <role>` — edit `bypass_roles`.
+- `ewa admin-role <role|null>` — set/clear the configurable admin role (validate exists).
+- `ewa enable` / `ewa disable` — toggle `enabled`.
+- `ewa status` — show the current per-guild config.
+
+`→ decision`: commands mutate and immediately persist the per-guild file (§2 + §7); no
+commit step, no staging.
+
+---
+
+## 7. Storage implementation
+
+- **Layout:** `data/config/<guild_id>.json`. One file per guild, inside the mounted
+  volume (`01_sources.md` §6).
+- **Cache:** keep an in-memory dict of `guild_id -> settings` for the live guild; write
+  through on change. Reload from disk on startup and on `GUILD_CREATE` (guild join).
+- **Load path:** if the file is missing, return the **default settings** (all actions
+  off, `enabled: true`, no admin/bypass roles) — a freshly joined guild scans nothing
+  until configured.
+- **Atomic writes:** write to a temp file and `os.replace` over the target so a crash
+  mid-write cannot corrupt config. (Good hygiene for a container that may be killed.)
+- **Validation on save:** reject unknown `admin_role_id`/role references if resolvable;
+  coerce IDs to int; bump `schema_version` only under an explicit migration.
+
+`→ decision`: no database, no migration tooling — a single guarded `upgrade_schema`
+function is enough if a later schema version appears.
+
+---
+
+## 8. Verification status
+
+Cross-checked against `01_sources.md` §4 (permission bits) and §6/§7 (container config
+storage). The permission bits (`MODERATE_MEMBERS` 1<<40, `MANAGE_MESSAGES` 1<<13,
+`SEND_MESSAGES` 1<<11, `KICK_MEMBERS` 1<<1, `BAN_MEMBERS` 1<<2) are source-verified.
+The DM action has no permission bit by design of the Discord API.
+
+Re-check before implementing: confirm `discord.Member.permissions_in`/`guild.me` reflect
+overwrites the way the `compute_permissions` algorithm specifies (test against a guild
+with a deny overwrite before shipping the mute/kick/ban paths).

@@ -1,0 +1,207 @@
+# 04 — Bot Architecture
+
+Implementation architecture: framework, module layout, event flow, latency strategy,
+and the media-URL detection path. Assumes `00_init.md`, `01_sources.md`, and the config
+/telemetry docs (`02_config.md`, `03_telemetry.md`). Verified as of: 2026-11-22.
+
+---
+
+## 1. Framework
+
+`→ decision`: **`discord.appcommands.Bot`** — slash commands only, no prefix. Config and
+telemetry commands are application commands registered on `bot.tree`
+(`02_config.md` §6, `03_telemetry.md` §4).
+
+```python
+import discord
+import discord.appcommands as ac
+
+intents = discord.Intents.default()
+intents.guild_messages = True      # delivers MESSAGE_CREATE (1<<9)
+intents.message_content = True     # privileged — content/embeds/attachments (1<<15)
+bot = discord.appcommands.Bot(intents=intents)
+
+@ac.command(name="setup", description="Configure the bot for this guild")
+async def setup(interaction: discord.Interaction):
+    ...
+
+bot.tree.command(setup)            # register on the command tree
+```
+
+`→ decision`: **`MESSAGE_CONTENT` is used only for scanning, never for command parsing.**
+This is required, not optional: Discord's verified privileged-intent policy
+(`01_sources.md` §4) states that Message Content must not power prefix/text commands — a
+bot relying on it for prefixes "can no longer read the content of messages … the
+`content` field is empty, so it never sees the prefix," and such a bot will not be
+verified. Slash commands arrive via interactions, not message content, so they need no
+privileged intent.
+
+`→ decision`: scanning still runs in a single event hook, so every message — uploads *and*
+pasted URLs — flows through one pipeline (`01_sources.md` §5, `03_telemetry.md` §2).
+
+---
+
+## 2. Module layout
+
+Keep it small and explicit. One responsibility per module:
+
+```
+ewa_bot/
+  __init__.py
+  main.py            # load env early (TELEMETRY_ENABLED), configure logging, run bot
+  bot.py             # event hooks + the scanning pipeline (wires the modules below)
+  app_commands.py    # slash-command definitions (config + report-fp); registered on bot.tree
+  config.py          # per-guild JSON load/save, settings dataclass, can_configure()
+  permissions.py     # config gate + action permission bits + role hierarchy
+  media.py           # attachment vs pasted-URL classification; media URL sniffing
+  scan.py            # thin wrapper: analyze_file(path, AnalysisOptions(quick=True))
+  actions.py         # delete/ping/dm/mute/kick/ban, each permission-gated
+  presentation.py    # Discord embeds + Components-v2 (LayoutView) builders for ping/log/reply
+  caching.py         # in-memory hash cache (whitelist + triggering); hash()
+  telemetry.py       # trigger log, false-positive log (only if TELEMETRY_ENABLED)
+  logging_config.py  # discord.py uses stdlib logging — configure here
+```
+
+`→ decision`: `scan.py` is deliberately a thin wrapper over the library
+(`01_sources.md` §2); keep detection policy in `scan.py` and orchestration in `bot.py`
+so the two are independently testable.
+
+---
+
+## 3. Event flow
+
+`on_message` (the pipeline). Short-circuit early on anything cheap so latency stays low:
+
+```
+on_message(message):
+  1. if message.is_bot() or message.is_webhook(): return
+  2. if not config[guild].enabled: return
+  3. if author in bypass_roles[guild]: return
+  4. media = collect_media(message)              # §5
+  5. verdicts = [await scan_media(m) for m in media]  # §6
+  6. if any triggering: run_actions(message, verdicts)   # 02_config.md §4-5
+  7. if telemetry_enabled: log_trigger(...)      # 03_telemetry.md §5
+```
+
+`scan_media(media)`:
+```
+  bytes = await fetch(media)                      # attach bytes or sniffed URL
+  digest = hash(bytes)                            # 03_telemetry.md §3
+  if digest in whitelist[guild]: return SKIP      # known false positive
+  if digest in triggering_cache[guild]:
+      return RECALL_PRIOR                         # trust prior, still run actions
+  result = analyze_file(temp, quick=True)         # 01_sources.md §2
+  if result.is_triggering:
+      triggering_cache[guild].add(digest)
+      return TRIGGERING(result)
+  return SAFE
+```
+
+`→ decision`: `RECALL_PRIOR` skips detect but **still runs the configured actions** for
+the current message (a repeat of known-bad media should be cleaned up; use the current
+author for ping/dm, not the original poster).
+
+---
+
+## 4. Latency strategy
+
+Latency must be minimized from message receipt to verdict, but (per the project's
+position) it does not decide *scope* — every configured media type is still scanned.
+
+- **Quick detect** (`quick=True`) as the default — recall-biased, stops early once a
+  triggering prefix is confirmed (`01_sources.md` §2).
+- **Early returns** in steps 1–3 so non-media/bots/disabled/bypass messages cost
+  almost nothing.
+- **Bounded concurrency** — analyze multiple attachments with `asyncio.gather`, but cap
+  the fan-out (e.g. ≤4 in flight) and cap attachments per message.
+- **Hard timeouts** on downloads (`aiohttp` connect/read) and on the analyzer
+  (`epilepsy_warning.AnalysisTimeoutError`) so a slow host cannot stall the handler.
+- **Size caps** on downloaded bytes before analysis; skip oversize media rather than
+  blocking.
+- **Act before rate-limit concerns** — the delete/action happens in the same handler
+  pass, before any confirmation message that could trip the gateway rate limit.
+
+`→ decision`: measure the pipeline end-to-end (receive → verdict → action) in a test
+guild and log the p50/p95 so regressions are visible.
+
+---
+
+## 5. Media detection input
+
+Two input kinds, handled separately (`01_sources.md` §5, `03_telemetry.md` §2):
+
+- **Direct uploads** — `message.attachments`. Always real files; fetch the CDN
+  `proxy_url`/`url`, hash, analyze. No sniffing needed.
+- **Pasted URLs** — parsed from `message.content`. Not in `attachments`. Must be
+  classified and fetched.
+
+**Media-URL detection is implementation research — there is no official API** for
+"is this a media file". Strategy:
+
+1. **Host allow-list first (fast reject).** Keep the set small and reviewed: Discord CDN
+   (`cdn.discordapp.com`, `media.discordapp.com`, `cdn.discordattachments.com`) and any
+   known direct-host. Reject obvious non-media hosts (youtube.com, twitter.com/x.com
+   status pages, generic social links).
+2. **Sniff actual content — never trust the URL extension.** The suffix is unreliable
+   (`convert.avif?url=…mp4` serves AVIF; `01_sources.md` §5 gotcha). Fetch and read the
+   magic bytes / `Content-Type` of the returned bytes.
+3. **Download only what looks like a file.** A HEAD/`Content-Type` check before a full
+   GET; skip on mismatch. Cap size (§6).
+
+`→ decision`: treat this as **heuristic and reviewable**, not a contract. Log the
+decision (host rejected / sniffed type / skipped) so allow-lists can be tuned.
+
+---
+
+## 6. Verified status
+
+- Framework (commands.Bot, intents, `intents.guild_messages`/`message_content`) —
+  source-verified (`01_sources.md` §3).
+- `analyze_file` + `quick` semantics — source-verified (`01_sources.md` §2). Video bytes
+  require a temp file (`analyze_bytes` rejects them); use `scan.py` → `analyze_file`.
+- Download/`aiohttp` and timeout behavior — engineering plan; implement with the
+  library's `HTTPException`/`asyncio` timeouts and verify against the current
+  discord.py client session API.
+- Media-URL allow-list/sniff — open item; verify the host set empirically before
+  shipping.
+
+---
+
+## 7. Responses & logging — embeds + Components v2
+
+`→ decision`: every message the bot sends to a channel — the **ping** action, the
+**log-channel** post (`05_actions.md`), and the **report-fp** confirmation (`03_telemetry.md`
+§4) — is a Discord **embed**, never a plain text line. The embed carries the detection
+verdict, the library's `.warnings` (e.g. `profile_coverage_partial`), and what action ran.
+
+Interactive pieces of those messages (a "report false positive" button, a dismiss action)
+use **Components v2** — the newer message-components layout Discord shipped.
+
+**Verified — discord.py supports Components v2.** Per the discord.py changelog
+(discordpy.readthedocs.io), **Components v2 landed in discord.py v2.6.0** (GH-10166):
+
+- Implemented via **`discord.ui.LayoutView`**, which requires explicit/manual layouting
+  (unlike `ui.View`).
+- The v2 `Component` classes map to UI counterparts: `SectionComponent` ↔ `ui.Section`,
+  `TextDisplay` ↔ `ui.TextDisplay`, `ThumbnailComponent` ↔ `ui.Thumbnail`,
+  `MediaGalleryComponent` ↔ `ui.MediaGallery`, `FileComponent` ↔ `ui.File`,
+  `SeparatorComponent` ↔ `ui.Separator`, `Container` ↔ `ui.Container`,
+  `ActionRow` ↔ `ui.ActionRow`; **2.7.0** added
+  `CheckboxComponent` / `RadioGroupComponent` / `CheckboxGroupComponent` (for modals).
+- **Backwards compatible** with everything, including `ui.View` and `ui.DynamicItem`.
+
+`→ decision`: **pin discord.py ≥ 2.6.0**; the run doc targets the latest (2.7.x) with
+Python 3.14, so Components v2 is available. Attach a `LayoutView` to a message via the
+standard `view=` parameter — `channel.send(view=...)`,
+`interaction.response.send_message(view=...)`, `interaction.followup.send(view=...)` — the
+same mechanism as `ui.View`.
+
+`→ decision`: build the embed and its `LayoutView` in one `presentation.py` module so the
+ping, the log post, and the report-fp reply share a single format. The embed conveys only
+factual detection output (verdict + warnings + actions run) — never an authoritative
+medical claim (`01_sources.md` §2, `05_actions.md` §4).
+
+`→ gotcha`: a `LayoutView` must be sent **with** the message whose components it provides —
+it can't be attached to a message the bot didn't send the view with. It must be built from
+within the running loop, and the v2 layout is validated server-side, so a malformed
+`LayoutView` raises at send time.

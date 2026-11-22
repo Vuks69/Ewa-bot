@@ -237,6 +237,13 @@ Permissions" sections when deciding whether an action is allowed.
   `DisallowedIntents` error / `4014` close code:
   1. Developer Portal → **Bot** tab → **Privileged Gateway Intents**.
   2. In code → pass the intent in the `IDENTIFY` `intents` bitmask.
+- **Slash commands, not prefix commands.** Message Content must **not** be used to parse
+  prefix/text commands. Discord's verified policy states a bot relying on Message Content
+  for prefixes "can no longer read the content of messages … the `content` field is
+  empty," and such a bot **will not be verified**. Slash commands arrive via interactions
+  and require no privileged intent. `→ decision`: all bot commands are slash commands
+  (`discord.appcommands`), and `MESSAGE_CONTENT` is used **only** for scanning
+  (`04_architecture.md` §1, `02_config.md` §6).
 - `→ decision`: document the moderation use case now (specific, not "scan messages"),
   request only `MESSAGE_CONTENT` (not `GUILD_MEMBERS`/`GUILD_PRESENCES`), and describe
   in-memory processing + retention, because review asks for exactly this.
