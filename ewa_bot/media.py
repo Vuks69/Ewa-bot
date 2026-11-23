@@ -6,17 +6,22 @@ Two input kinds, handled separately (``01_sources.md`` §5):
   real files. Fetch the bytes and analyse them; sniffing is optional (the CDN URL is a
   known file).
 * **Pasted URLs** arrive in ``message.content`` and are *not* attachments. Discord does
-  not classify them, so this is heuristic: a host allow-list rejects obvious non-media
-  fast, then the actual bytes are sniffed — the URL extension is unreliable
-  (``convert.avif?url=…mp4`` serves AVIF, ``01_sources.md`` §5 gotcha).
+  not classify them, so this is heuristic: a small host **blocklist** rejects a few known
+  non-media/spam/social hosts fast, then the actual bytes are sniffed — the URL extension
+  is unreliable (``convert.avif?url=…mp4`` serves AVIF, ``01_sources.md`` §5 gotcha), so
+  the sniff is the real filter. Fetches are also gated by an SSRF guard below: only
+  http(S) and hosts that do not resolve to internal/private ranges are contacted.
 
 Both paths are unified into :class:`scan.MediaItem` and run through the same analysis.
 """
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import logging
 import re
+import socket
 from dataclasses import dataclass
 from typing import Optional
 
@@ -27,35 +32,27 @@ from .scan import MediaItem
 logger = logging.getLogger(__name__)
 
 URL_RE = re.compile(
-    r"https?://(?P<host>[^/]+)(?P<path>/[^\s\x20\"']+)?", re.IGNORECASE
+    r"(?P<scheme>https?)://(?P<host>[^/]+)(?P<path>/[^\s\x20\"']+)?", re.IGNORECASE
 )
 
-# Host allow-list (suffix match) for pasted-media fetches. Small, reviewed, and easy to
-# tune. Anything else is rejected before a download (``04_architecture.md`` §5.1).
-MEDIA_HOSTS: frozenset[str] = frozenset(
+# Host blocklist (suffix match). This is a *blocklist*, not an allow-list: the set of
+# media providers is unbounded and growing, so we reject a few known non-media/spam/social
+# hosts fast and let the sniff do the real filtering (``04_architecture.md`` §5). Anything
+# not on this list is still subject to the SSRF guard + sniff below.
+HOST_BLOCKLIST: frozenset[str] = frozenset(
     {
-        "cdn.discordapp.com",
-        "media.discordapp.com",
-        "cdn.discordattachments.com",
-        "i.ytimg.com",
-        "i.imgur.com",
-        "i.jrimg.com",
-        "giphy.com",
-        "media.tumblr.com",
-        "media1.tumblr.com",
-        "media2.tumblr.com",
-        "media3.tumblr.com",
-        "media4.tumblr.com",
-        "o.giphy.com",
-        "cdn.mosavit.com",
-        "twivideo.baby",
-        "video.twimg.com",
-        "ttvbox.cdn.videocdn.tv",
-        "v.redd.it",
-        "i.redd.it",
-        "images.unsplash.com",
-        "upload.wikimedia.org",
-        "cdn.uk-southeast-1.prod-bk.coreweave.com",
+        "youtube.com",
+        "youtu.be",
+        "google.com",
+        "facebook.com",
+        "fb.com",
+        "twitter.com",
+        "x.com",
+        "instagram.com",
+        "tiktok.com",
+        "github.com",
+        "pinterest.com",
+        "reddit.com",
     }
 )
 
@@ -148,14 +145,76 @@ def _extract_urls(content: Optional[str]) -> list[str]:
     return [m.group() for m in URL_RE.finditer(content)]
 
 
-def _host_ok(url: str) -> bool:
+def _fetch_blocked(url: str) -> bool:
+    """True if a pasted URL must be skipped before downloading.
+
+    Rejects: no match, a non-http(S) scheme, a blocklisted host, or a host that is an IP
+    literal in / resolves to a private, loopback, link-local, reserved, or otherwise
+    unrouteable range. The latter is an SSRF guard so the bot never contacts internal
+    services. DNS rebinding is a residual risk; this is best-effort, defence-in-depth.
+    """
     match = URL_RE.match(url)
     if not match:
-        return False
-    host = match.group("host").lower()
-    # Strip a leading "www." and match by suffix so subdomains still pass.
+        return True
+    if match.group("scheme") not in ("http", "https"):
+        return True
+    host = _host_only(match.group("host"))
     host = host[4:] if host.startswith("www.") else host
-    return any(host == suffix or host.endswith("." + suffix) for suffix in MEDIA_HOSTS)
+    if _host_in_blocklist(host):
+        return True
+    if _host_unsafe(host):
+        return True
+    return False
+
+
+def _host_only(raw: str) -> str:
+    """Strip an optional port / IPv6 brackets from a URL host, returning the bare host."""
+    if raw.startswith("["):
+        end = raw.find("]")
+        return raw[1:end] if end != -1 else raw[1:]
+    if ":" in raw:
+        return raw.rsplit(":", 1)[0]
+    return raw
+
+
+def _host_in_blocklist(host: str) -> bool:
+    return any(host == suffix or host.endswith("." + suffix) for suffix in HOST_BLOCKLIST)
+
+
+def _is_blocked_ip(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_reserved
+        or addr.is_unspecified
+        or addr.is_multicast
+    ):
+        return True
+    # Carrier-grade NAT and the cloud-metadata range are unrouteable from the public web.
+    if addr in ipaddress.ip_network("100.64.0.0/10"):
+        return True
+    if addr in ipaddress.ip_network("169.254.0.0/16"):
+        return True
+    return False
+
+
+def _host_unsafe(host: str) -> bool:
+    """True if the host is a blocked IP literal or DNS-resolves to one."""
+    try:
+        return _is_blocked_ip(host)
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)
+    except socket.gaierror:
+        # Can't resolve now; the fetch will fail later and is non-fatal.
+        return False
+    return any(_is_blocked_ip(record[2][0]) for record in infos)
 
 
 async def _sniff_url(
@@ -166,8 +225,8 @@ async def _sniff_url(
     max_bytes: int,
 ) -> Optional[MediaItem]:
     """Fetch a pasted URL, sniff its content, and return a MediaItem if it is media."""
-    if not _host_ok(url):
-        logger.debug("Host reject: %s", url)
+    if _fetch_blocked(url):
+        logger.debug("Fetch blocked: %s", url)
         return None
 
     try:

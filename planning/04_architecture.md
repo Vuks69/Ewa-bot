@@ -138,18 +138,24 @@ Two input kinds, handled separately (`01_sources.md` §5, `03_telemetry.md` §2)
 **Media-URL detection is implementation research — there is no official API** for
 "is this a media file". Strategy:
 
-1. **Host allow-list first (fast reject).** Keep the set small and reviewed: Discord CDN
-   (`cdn.discordapp.com`, `media.discordapp.com`, `cdn.discordattachments.com`) and any
-   known direct-host. Reject obvious non-media hosts (youtube.com, twitter.com/x.com
-   status pages, generic social links).
-2. **Sniff actual content — never trust the URL extension.** The suffix is unreliable
+1. **Host blocklist first (fast reject).** Reject a small reviewed set of non-media/social
+   hosts: youtube.com/youtu.be, twitter.com/x.com, instagram.com, reddit.com, github.com,
+   google.com, facebook.com. The set of media providers is unbounded and growing, so this
+   is a blocklist (not an allow-list); anything not blocked is still subject to the SSRF
+   guard and sniff below.
+2. **SSRF guard on every fetch.** Because the bot fetches arbitrary user-provided URLs,
+   reject non-http(S) schemes, and reject any host that is an IP literal in / resolves to a
+   private, loopback, link-local, reserved, or cloud-metadata range (e.g. 169.254.169.254).
+   DNS rebinding is a residual, best-effort risk — this is defence-in-depth.
+3. **Sniff actual content — never trust the URL extension.** The suffix is unreliable
    (`convert.avif?url=…mp4` serves AVIF; `01_sources.md` §5 gotcha). Fetch and read the
    magic bytes / `Content-Type` of the returned bytes.
-3. **Download only what looks like a file.** A HEAD/`Content-Type` check before a full
-   GET; skip on mismatch. Cap size (§6).
+4. **Download only what looks like a file.** A size-capped streaming read before/while
+   fetching; skip on mismatch. Cap size (§6).
 
 `→ decision`: treat this as **heuristic and reviewable**, not a contract. Log the
-decision (host rejected / sniffed type / skipped) so allow-lists can be tuned.
+decision (host rejected / sniffed type / skipped) so the blocklist and SSRF guard can be
+tuned.
 
 ---
 
@@ -162,8 +168,8 @@ decision (host rejected / sniffed type / skipped) so allow-lists can be tuned.
 - Download/`aiohttp` and timeout behavior — engineering plan; implement with the
   library's `HTTPException`/`asyncio` timeouts and verify against the current
   discord.py client session API.
-- Media-URL allow-list/sniff — open item; verify the host set empirically before
-  shipping.
+- Media-URL blocklist + SSRF guard + sniff — open item; verify the blocklist and SSRF guard
+  empirically before shipping.
 
 ---
 

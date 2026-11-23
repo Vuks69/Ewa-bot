@@ -304,9 +304,11 @@ opposite also occurs — a `.avif`/`.gif` suffix does not guarantee that format 
 signal is the actual content — fetch and sniff the magic bytes / `Content-Type`.
 
 **Latency strategy (pasted URLs only):** since URLs are in scope but latency matters,
-reject obvious non-media by **host allow-list** before any download (e.g. skip YouTube,
-twitter.com/x.com status pages, other embed/player domains). For a URL that passes the
-host list, fetch and sniff the actual content (extension is unreliable). For direct
+reject obvious non-media by **a small host blocklist** before any download (e.g. skip YouTube,
+twitter.com/x.com status pages, other embed/player domains), then by an SSRF guard (reject
+non-http(S) hosts and any host that is / resolves to a private, loopback, or cloud-metadata
+range). For a URL that passes both, fetch and sniff the actual content (extension is
+unreliable). For direct
 uploads there is no host check needed — they are already files; just analyze (sniffing
 is optional, since the CDN URL is a known file). Cap the download size and add a request
 timeout so a slow URL cannot blow the latency budget.
@@ -325,7 +327,7 @@ Verified facts and open investigation items:
   (youtube, etc.) are **not** in `attachments`.
 - **Open question (needs verification in implementation):** how to tell, from a URL
   alone, whether fetching it returns the file vs. an embed/player page. Approaches to
-  evaluate: (a) host allow-list (NOT extension — see the gotcha above); (b) fetch and
+  evaluate: (a) a small host blocklist (NOT extension — see the gotcha above); (b) fetch and
   sniff the magic bytes / `Content-Type` (the only reliable signal); (c) `Content-Type`
   from a HEAD/GET alone. Weigh against the latency budget — ideally reject obvious
   non-media by host before downloading.

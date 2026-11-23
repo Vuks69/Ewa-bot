@@ -70,8 +70,8 @@ Short-circuit early to keep latency low:
 
 - **Two media inputs:** direct uploads (`message.attachments`, real files) and **pasted URLs**
   (parsed from `message.content`). Pasted-URL detection is heuristic — **sniff actual bytes**,
-  never trust the URL extension (`convert.avif?url=…mp4` serves AVIF). Host allow-list for a
-  fast reject.
+  never trust the URL extension (`convert.avif?url=…mp4` serves AVIF). Host blocklist (plus an SSRF guard on every fetch)
+  rejecting non-media hosts fast. Then sniff the actual bytes — the sniff is the real filter.
 - **Early returns** (steps 1–3) plus bounded concurrency, hard download/analysis timeouts,
   and size caps keep the handler fast. Act in the same pass, before rate-limit concerns.
 - **Actions** (`05_actions.md`): `mute` is **`MODERATE_MEMBERS` (1<<40)**, not legacy
