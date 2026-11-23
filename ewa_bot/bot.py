@@ -93,13 +93,36 @@ class EwaBot(commands.Bot):
         # Imported here to avoid a circular import at module load.
         from . import app_commands
 
-        for command in app_commands.commands():
-            self.tree.add_command(command)
+        commands = app_commands.commands()
+        # Each command must be scoped to the guild when it is added. discord.py only reads a
+        # guild's commands from its own map during ``sync(guild=...)``; adding without
+        # ``guild=`` registers *global* commands that this per-guild sync would never see.
+        # That mismatch is why the first run reported "Synced 0" and nothing showed up.
         for guild in self.guilds:
+            for command in commands:
+                self.tree.add_command(command, guild=guild)
+            logger.info("Added %d slash commands to guild %s", len(commands), guild.id)
             try:
-                await self.tree.sync(guild=guild)
-            except discord.HTTPException as exc:  # pragma: no cover - network dependent
-                logger.warning("Could not sync commands for %s: %s", guild.id, exc)
+                synced = await self.tree.sync(guild=guild)
+            except discord.HTTPException as exc:
+                # Surface the HTTP status code so a missing `application.commands` scope
+                # (403) is distinguishable from other network failures.
+                code = getattr(exc, "code", None) or getattr(exc, "status", None)
+                logger.warning(
+                    "Could not sync commands to guild %s (HTTP %s): %s",
+                    guild.id,
+                    code,
+                    exc,
+                )
+            except Exception:  # noqa: BLE001 - command sync must never break on_ready
+                logger.exception("Unexpected error syncing commands to guild %s", guild.id)
+            else:
+                logger.info(
+                    "Synced %d slash commands to guild %s: %s",
+                    len(synced),
+                    guild.id,
+                    ", ".join(c.name for c in synced),
+                )
 
     # --- scanning pipeline ----------------------------------------------
 
