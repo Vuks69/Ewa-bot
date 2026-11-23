@@ -105,16 +105,13 @@ async def analyze(
             policy.options(),
         )
         try:
-            with asyncio.timeout(policy.analysis_timeout_seconds):
+            async with asyncio.timeout(policy.analysis_timeout_seconds):
                 return await coro
-        except AnalysisTimeoutError:
-            logger.warning("Analysis timeout for %s", item.source())
+        except (AnalysisTimeoutError, asyncio.TimeoutError) as exc:
+            logger.warning("Analysis timeout for %s: %s", item.source(), exc)
             return None
         except Exception as exc:  # noqa: BLE001 - report and treat as non-triggering
             logger.warning("Analysis failed for %s: %s", item.source(), exc)
-            return None
-        except asyncio.TimeoutError:
-            logger.warning("Analysis timed out for %s", item.source())
             return None
 
     # tempfile is opened in binary; write the bytes and close before analysing.
