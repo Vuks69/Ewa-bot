@@ -1,0 +1,233 @@
+"""Media input collection: direct uploads and pasted URLs.
+
+Two input kinds, handled separately (``01_sources.md`` §5):
+
+* **Direct uploads** appear in ``message.attachments`` as Discord CDN URLs — always
+  real files. Fetch the bytes and analyse them; sniffing is optional (the CDN URL is a
+  known file).
+* **Pasted URLs** arrive in ``message.content`` and are *not* attachments. Discord does
+  not classify them, so this is heuristic: a host allow-list rejects obvious non-media
+  fast, then the actual bytes are sniffed — the URL extension is unreliable
+  (``convert.avif?url=…mp4`` serves AVIF, ``01_sources.md`` §5 gotcha).
+
+Both paths are unified into :class:`scan.MediaItem` and run through the same analysis.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+from typing import Optional
+
+from discord import Attachment, Message
+
+from .scan import MediaItem
+
+logger = logging.getLogger(__name__)
+
+URL_RE = re.compile(
+    r"https?://(?P<host>[^/]+)(?P<path>/[^\s\x20\"']+)?", re.IGNORECASE
+)
+
+# Host allow-list (suffix match) for pasted-media fetches. Small, reviewed, and easy to
+# tune. Anything else is rejected before a download (``04_architecture.md`` §5.1).
+MEDIA_HOSTS: frozenset[str] = frozenset(
+    {
+        "cdn.discordapp.com",
+        "media.discordapp.com",
+        "cdn.discordattachments.com",
+        "i.ytimg.com",
+        "i.imgur.com",
+        "i.jrimg.com",
+        "giphy.com",
+        "media.tumblr.com",
+        "media1.tumblr.com",
+        "media2.tumblr.com",
+        "media3.tumblr.com",
+        "media4.tumblr.com",
+        "o.giphy.com",
+        "cdn.mosavit.com",
+        "twivideo.baby",
+        "video.twimg.com",
+        "ttvbox.cdn.videocdn.tv",
+        "v.redd.it",
+        "i.redd.it",
+        "images.unsplash.com",
+        "upload.wikimedia.org",
+        "cdn.uk-southeast-1.prod-bk.coreweave.com",
+    }
+)
+
+# Content-types we are willing to analyse. Everything else (HTML/text/json/xml) is
+# rejected after a HEAD/GET-header probe.
+MEDIA_CONTENT_TYPES: frozenset[str] = frozenset(
+    {
+        "image/gif",
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/avif",
+        "video/mp4",
+        "video/x-mat4",
+        "video/x-matroska",
+        "video/webm",
+        "video/x-flv",
+        "video/quicktime",
+        "video/x-ms-wmv",
+        "audio/mpeg",
+        "audio/mp4",
+    }
+)
+
+# First-byte magic markers for image/video files (defence-in-depth if a server omits
+# or misreports the Content-Type).
+_MAGIC: dict[bytes, str] = {
+    b"GIF87a": "image/gif",
+    b"GIF89a": "image/gif",
+    b"\x89PNG\r\n\x1a\n": "image/png",
+    b"\xff\xd8\xff": "image/jpeg",
+    b"RIFF": "video/avi",
+    b"moov": "video/quicktime",
+    b"ftyp": "video/mp4",
+    b"WEBP": "image/webp",
+}
+
+_MAX_SNIFF_BYTES = 16  # enough to read the magic markers
+
+
+async def collect_media(
+    message: Message,
+    *,
+    http,
+    timeout: float = 10.0,
+    max_bytes: int = 25 * 1024 * 1024,
+) -> list[MediaItem]:
+    """Collect every scannable media input on a message.
+
+    Direct uploads are always collected; pasted URLs are sniffed and only returned when
+    the fetched bytes look like media. Failures are logged and skipped, never fatal.
+    """
+    items: list[MediaItem] = []
+
+    for attachment in message.attachments:
+        fetched = await _fetch_attachment(attachment, timeout=timeout, max_bytes=max_bytes)
+        if fetched is not None:
+            items.append(MediaItem(data=fetched, kind="upload", filename=attachment.filename))
+
+    for url in _extract_urls(message.content):
+        sniffed = await _sniff_url(url, http=http, timeout=timeout, max_bytes=max_bytes)
+        if sniffed is not None:
+            items.append(sniffed)
+
+    return items
+
+
+async def _fetch_attachment(
+    attachment: Attachment,
+    *,
+    timeout: float,
+    max_bytes: int,
+) -> Optional[bytes]:
+    """Fetch a direct-upload's bytes. Returns ``None`` on failure (logged)."""
+    try:
+        data = await attachment.read(use_cached=False)
+    except Exception as exc:  # noqa: BLE001 - network/read errors are non-fatal
+        logger.warning("Failed to read attachment %s: %s", attachment.id, exc)
+        return None
+    if len(data) > max_bytes:
+        logger.warning("Attachment %s (%B) exceeds cap; skipping", attachment.id, data)
+        return None
+    return data
+
+
+def _extract_urls(content: Optional[str]) -> list[str]:
+    """Pull candidate media URLs out of message text (skips empty content)."""
+    if not content:
+        return []
+    return [m.group() for m in URL_RE.finditer(content)]
+
+
+def _host_ok(url: str) -> bool:
+    match = URL_RE.match(url)
+    if not match:
+        return False
+    host = match.group("host").lower()
+    # Strip a leading "www." and match by suffix so subdomains still pass.
+    host = host[4:] if host.startswith("www.") else host
+    return any(host == suffix or host.endswith("." + suffix) for suffix in MEDIA_HOSTS)
+
+
+async def _sniff_url(
+    url: str,
+    *,
+    http,
+    timeout: float,
+    max_bytes: int,
+) -> Optional[MediaItem]:
+    """Fetch a pasted URL, sniff its content, and return a MediaItem if it is media."""
+    if not _host_ok(url):
+        logger.debug("Host reject: %s", url)
+        return None
+
+    try:
+        async with http.get(url, timeout=_aiohttp_timeout(timeout)) as response:
+            if response.status != 200:
+                logger.debug("URL status %s: %s", response.status, url)
+                return None
+
+            content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            if content_type and content_type not in MEDIA_CONTENT_TYPES:
+                logger.debug("Content-Type reject (%s): %s", content_type, url)
+                return None
+
+            chunks = bytearray()
+            size = 0
+            async for chunk in response.content.iter_chunked(64 * 1024):
+                size += len(chunk)
+                if size > max_bytes:
+                    logger.warning("URL %s exceeds cap; skipping", url)
+                    return None
+                chunks.extend(chunk)
+                if len(chunks) >= _MAX_SNIFF_BYTES:
+                    break
+
+            data = bytes(chunks)
+            sniffed_type = _magic_type(data)
+            if sniffed_type is None and content_type:
+                sniffed_type = content_type
+            if sniffed_type not in MEDIA_CONTENT_TYPES:
+                logger.debug("Sniff reject (%s): %s", sniffed_type, url)
+                return None
+
+            # Now grab the full file (still capped) once we know it is media.
+            full = await _read_full(response, max_bytes)
+            if full is None:
+                return None
+            return MediaItem(data=full, kind="url", url=url)
+    except Exception as exc:  # noqa: BLE001 - a bad/slow URL must not break the pass
+        logger.warning("Failed to fetch URL %s: %s", url, exc)
+        return None
+
+
+async def _read_full(response, max_bytes: int) -> Optional[bytes]:
+    """Read the remainder of an already-open response, enforcing the byte cap."""
+    chunks = bytearray()
+    async for chunk in response.content.iter_chunked(64 * 1024):
+        if len(chunks) + len(chunk) > max_bytes:
+            logger.warning("URL exceeds cap after sniff; skipping")
+            return None
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def _magic_type(data: bytes) -> Optional[str]:
+    for marker, kind in _MAGIC.items():
+        if data[: len(marker)] == marker:
+            return kind
+    return None
+
+
+def _aiohttp_timeout(seconds: float):
+    from aiohttp import ClientTimeout
+    return ClientTimeout(total=seconds)

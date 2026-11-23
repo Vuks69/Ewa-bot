@@ -1,0 +1,141 @@
+"""Media scanning: a thin wrapper over the ``epilepsy-warning`` detection engine.
+
+Detection policy lives here (quick/bounded scan); orchestration lives in
+``bot.py`` so the two stay independently testable.
+
+The library exposes three entry points:
+
+* ``analyze_file(path, options)`` — decode a file on disk frame by frame. Required
+  for video (the decoder needs a seekable file) and works for GIFs too.
+* ``analyze_bytes(data, options)`` — decode bytes in memory. **Rejects video**, so
+  video is always written to a temp path and analysed with :func:`analyze_file`.
+* ``analyze_frames(...)`` — caller-supplied decoded frames (unused here).
+
+A scan never blocks the event loop: it runs on a worker thread and is bounded by a
+hard timeout so a slow/decoy file cannot stall the handler (``04_architecture.md`` §4).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Optional
+
+import epilepsy_warning
+from epilepsy_warning import AnalysisOptions, AnalysisResult, analyze_file
+from epilepsy_warning.errors import AnalysisTimeoutError
+
+if TYPE_CHECKING:
+    from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class MediaItem:
+    """One media input to scan: raw bytes plus provenance for logging."""
+
+    data: bytes
+    kind: str = "upload"  # "upload" | "url"
+    filename: str = ""
+    url: Optional[str] = None
+
+    def source(self) -> str:
+        """A short, human-readable label for telemetry/embeds."""
+        if self.filename:
+            return self.filename
+        if self.url:
+            return self.url
+        return f"{self.kind}-media"
+
+
+@dataclass
+class MediaVerdict:
+    """Outcome of scanning a single :class:`MediaItem`."""
+
+    item: MediaItem
+    triggering: bool = False
+    matched_cache: bool = False  # bot-global known-triggering index
+    skipped_whitelist: bool = False  # per-guild whitelist override
+    result: Optional[AnalysisResult] = None
+    error: Optional[str] = None
+    digest: str = ""  # blake2b-512 of the raw bytes, for logging/telemetry
+
+    @property
+    def analysis(self) -> Optional[AnalysisResult]:
+        """The library result for this media (or ``None`` if skipped/errored)."""
+        return self.result
+
+
+@dataclass
+class ScanPolicy:
+    """Detection knobs shared by every scan."""
+
+    quick: bool = True
+    analysis_timeout_seconds: float = 30.0
+    download_timeout_seconds: float = 10.0
+    max_bytes: int = 25 * 1024 * 1024  # skip anything larger than this
+
+    def options(self) -> AnalysisOptions:
+        return AnalysisOptions(quick=self.quick)
+
+
+async def analyze(
+    item: MediaItem,
+    *,
+    policy: Optional[ScanPolicy] = None,
+) -> Optional[AnalysisResult]:
+    """Detect ``item`` and return the library result, or ``None`` if it could not run.
+
+    Writes the bytes to a temp file and calls ``analyze_file`` (covers both video and
+    images) inside a worker thread bounded by a hard timeout. Analysis errors and
+    timeouts are swallowed here and reported as ``None`` so the caller can log; the
+    caller decides whether an un-analysable file counts as "safe" for the current pass.
+    """
+    policy = policy or ScanPolicy()
+
+    async def _run(path: str) -> Optional[AnalysisResult]:
+        coro = asyncio.to_thread(
+            analyze_file,
+            path,
+            policy.options(),
+        )
+        try:
+            with asyncio.timeout(policy.analysis_timeout_seconds):
+                return await coro
+        except AnalysisTimeoutError:
+            logger.warning("Analysis timeout for %s", item.source())
+            return None
+        except Exception as exc:  # noqa: BLE001 - report and treat as non-triggering
+            logger.warning("Analysis failed for %s: %s", item.source(), exc)
+            return None
+        except asyncio.TimeoutError:
+            logger.warning("Analysis timed out for %s", item.source())
+            return None
+
+    # tempfile is opened in binary; write the bytes and close before analysing.
+    fd, path = tempfile.mkstemp(prefix="ewa-", suffix=_suffix(item.filename))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(item.data)
+        return await _run(path)
+    finally:
+        _unlink_quietly(path)
+
+
+def _suffix(filename: str) -> str:
+    for candidate in (".mp4", ".gif", ".avif", ".webp", ".png", ".jpg", ".jpeg"):
+        if filename.endswith(candidate):
+            return candidate
+    return ".bin"
+
+
+def _unlink_quietly(path: str) -> None:
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        pass

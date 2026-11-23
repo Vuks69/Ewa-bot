@@ -70,7 +70,7 @@ uv pip install "git+https://github.com/Vuks69/epilepsy-warning@<commit-sha>"
 
 - Runtime deps (from `pyproject.toml`): `imageio>=2.31`, `imageio-ffmpeg>=0.4.9`
   (bundles its own ffmpeg binary — no system ffmpeg needed), `numpy>=1.24`,
-  `Pillow>=10.0`. License: Apache-2.0. `requires-python >= 3.9`.
+  `Pillow>=10.0`. License: AGPL-3.0-or-later. `requires-python >= 3.9`.
 - CLI entry point: `epilepsy-scan = "epilepsy_warning.cli:main"` (see `pyproject.toml`).
 
 `→ decision` (install): pin to an exact **commit SHA**, not `main`, for reproducible

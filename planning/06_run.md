@@ -36,7 +36,7 @@ name = "ewa-bot"
 version = "0.1.0"
 description = "Minimalistic Discord bot that scans messages for photoepilepsy-triggering media using epilepsy-warning."
 requires-python = ">=3.14"
-license = "Apache-2.0"
+license = "AGPL-3.0-or-later"
 readme = "README.md"
 
 dependencies = [

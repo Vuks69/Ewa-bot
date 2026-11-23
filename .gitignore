@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+
+# Local env / secrets — never commit the real token
+.env
+
+# Local data (config JSON + telemetry JSONL) — mounted at runtime, versioned data ignored
+data/
+
+# uv / build
+uv.lock.bak
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
