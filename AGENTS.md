@@ -4,6 +4,12 @@ Conventions for agents working in this repo. This is a **plan-first** repo: ever
 implementation decision is recorded in `planning/`. When you change behaviour, update the
 relevant planning doc alongside the code.
 
+## Commit messages
+
+Single line, no body, no trailers. The subject is the whole commit message:
+
+- Imperative sentence, lowercase (except names and acronyms), no trailing period.
+
 ## What this is
 
 A minimalistic Discord bot that scans messages for **photoepilepsy-triggering media** using
