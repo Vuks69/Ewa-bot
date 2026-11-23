@@ -240,30 +240,31 @@ async def _sniff_url(
                 logger.debug("Content-Type reject (%s): %s", content_type, url)
                 return None
 
-            chunks = bytearray()
-            size = 0
+            # Sniff only enough of the first chunk to read the magic markers (this also lets
+            # us reject non-media before downloading the rest). This first chunk is the
+            # PREFIX of the file, so it must be kept and joined to the rest below; the
+            # streaming reader continues from here, and dropping the prefix would otherwise
+            # hand the analyzer a file whose header starts ~64 KB in.
+            sniff = bytearray()
             async for chunk in response.content.iter_chunked(64 * 1024):
-                size += len(chunk)
-                if size > max_bytes:
-                    logger.warning("URL %s exceeds cap; skipping", url)
-                    return None
-                chunks.extend(chunk)
-                if len(chunks) >= _MAX_SNIFF_BYTES:
+                sniff.extend(chunk)
+                if len(sniff) >= _MAX_SNIFF_BYTES:
                     break
 
-            data = bytes(chunks)
-            sniffed_type = _magic_type(data)
+            sniffed_type = _magic_type(bytes(sniff))
             if sniffed_type is None and content_type:
                 sniffed_type = content_type
             if sniffed_type not in MEDIA_CONTENT_TYPES:
                 logger.debug("Sniff reject (%s): %s", sniffed_type, url)
                 return None
 
-            # Now grab the full file (still capped) once we know it is media.
-            full = await _read_full(response, max_bytes)
-            if full is None:
+            # Grab the rest of the file (still capped) now that we know it is media, and
+            # join it to the sniff prefix so the bytes are the complete, un-truncated file.
+            rest = await _read_full(response, max_bytes - len(sniff))
+            if rest is None:
                 return None
-            return MediaItem(data=full, kind="url", url=url)
+            data = bytes(sniff) + rest
+            return MediaItem(data=data, kind="url", url=url)
     except Exception as exc:  # noqa: BLE001 - a bad/slow URL must not break the pass
         logger.warning("Failed to fetch URL %s: %s", url, exc)
         return None
