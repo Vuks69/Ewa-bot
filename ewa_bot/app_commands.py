@@ -44,8 +44,15 @@ def _bot(interaction: discord.Interaction) -> "EwaBot":  # type: ignore[name-def
 
 
 def _member(interaction: discord.Interaction) -> Optional[discord.Member]:
-    """The invoking member, or ``None`` if the command ran outside a guild."""
-    return interaction.member if isinstance(interaction.member, discord.Member) else None
+    """The invoking member, or ``None`` if the command ran outside a guild.
+
+    ``Interaction`` has no ``member`` attribute in discord.py >= 2.x; the invoker is
+    ``interaction.user``, which discord.py constructs as a :class:`~discord.Member` when
+    the interaction is in a guild (populated from the interaction's ``member`` payload)
+    and as a :class:`~discord.User` otherwise.
+    """
+    user = interaction.user
+    return user if isinstance(user, discord.Member) else None
 
 
 def _authorized(interaction: discord.Interaction) -> Optional[bool]:
