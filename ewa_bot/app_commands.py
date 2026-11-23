@@ -206,8 +206,12 @@ async def admin_role(
     config = bot.config_for(interaction.guild.id)
     config.admin_role_id = role.id if role else None
     bot.save_config(interaction.guild.id, config)
-    target = f"<@{role.id}>" if role else "cleared"
-    await interaction.response.send_message(f"Admin role set to {target}.", ephemeral=True)
+    if role:
+        await interaction.response.send_message(
+            f"Admin role updated to <@&{role.id}>.", ephemeral=True
+        )
+    else:
+        await interaction.response.send_message("Admin role cleared.", ephemeral=True)
 
 
 @ac.command(name="enable", description="Enable scanning for this guild.")
