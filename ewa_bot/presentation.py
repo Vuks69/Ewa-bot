@@ -1,6 +1,6 @@
 """Presentation: Discord embeds + Components v2 (``discord.ui.LayoutView``) builders.
 
-Every message the bot sends — the ping action embed, the ``/ping`` command reply, the
+Every message the bot sends — the mention action embed, the ``/ping`` command reply, the
 log-channel post, the report-fp reply — is a Discord **embed**, never plain text. The embeds carry only *factual detection output*:
 the verdict, the library's ``.warnings``, and which actions ran. They never assert an
 authoritative medical claim (``01_sources.md`` §2, ``05_actions.md`` §4).
@@ -35,7 +35,7 @@ def trigger_embed(
     actions_run: list[str],
     source: str = "",
 ) -> discord.Embed:
-    """Embed posted on the ping action. Factual verdict + warnings, not a medical claim."""
+    """Embed posted on the mention action. Factual verdict + warnings, not a medical claim."""
     warnings = warnings or []
     embed = discord.Embed(
         title="\u26a0\ufe0f Media flagged for triggering patterns",
@@ -152,7 +152,7 @@ def report_fp_view(
     on_click: Optional[OnClick],
     timeout: float = 180.0,
 ) -> _ReportFpView:
-    """Build the report-fp ``LayoutView``. Sent alongside its ping/log embed."""
+    """Build the report-fp ``LayoutView``. Sent alongside its mention/log embed."""
     return _ReportFpView(
         guild_id=guild_id,
         media_hash=media_hash,

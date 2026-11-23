@@ -34,7 +34,7 @@ are safe. All Discord IDs are **snowflakes (64-bit)**.
   "log_channel_id": 333333333333333333,
   "actions": {
     "delete": true,
-    "ping": false,
+    "mention": false,
     "dm": false,
     "mute": false,
     "kick": false
@@ -112,7 +112,7 @@ acting — it does not assume the configured role grants it.
 | Action        | discord.py flag            | Current bit              | Notes |
 | ------------- | -------------------------- | ------------------------ | ----- |
 | `delete`      | `manage_messages`          | `MANAGE_MESSAGES` 1<<13  | Deletes the offending message. |
-| `ping`        | `send_messages`            | `SEND_MESSAGES` 1<<11    | Reply in-channel (or send in the log channel). |
+| `mention`     | `send_messages`            | `SEND_MESSAGES` 1<<11    | Reply in-channel (or send in the log channel). |
 | `dm`          | *(no permission bit)*      | —                        | DMs the member; no server permission needed. See gotcha. |
 | `mute`        | `moderate_members`         | `MODERATE_MEMBERS` 1<<40 | Timed-out member. **Not** the legacy voice `MUTE_MEMBERS` (1<<22). |
 | `kick`        | `kick_members`             | `KICK_MEMBERS` 1<<1      | |
@@ -181,7 +181,7 @@ Recommended commands (all gated by `can_configure`, unless noted):
 
 - `ewa setup` — set log channel, action flags, bypass roles, admin role in one go.
 - `ewa config log <#channel>` — set/clear the log channel.
-- `ewa config actions <delete,ping,dm,mute,kick>` — set the enabled action subset.
+- `ewa config actions <delete,mention,dm,mute,kick>` — set the enabled action subset.
 - `ewa bypass add <role>` / `ewa bypass remove <role>` — edit `bypass_roles`.
 - `ewa admin-role <role|null>` — set/clear the configurable admin role (validate exists).
 - `ewa enable` / `ewa disable` — toggle `enabled`.

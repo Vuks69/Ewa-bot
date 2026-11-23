@@ -1,4 +1,4 @@
-"""Moderation actions: delete / ping / dm / mute / kick / ban (``05_actions.md``).
+"""Moderation actions: delete / mention / dm / mute / kick / ban (``05_actions.md``).
 
 Actions are **independent and non-blocking** — if one fails (missing bit, hierarchy,
 overwrite, ``Forbidden``), the others still run and the failure is logged, never fatal.
@@ -7,7 +7,7 @@ hierarchy, evaluated by :class:`permissions.ActionPermissions`.
 
 Execution order is fixed (``05_actions.md`` §4):
 
-    delete -> ping -> dm -> mute -> kick -> ban
+    delete -> mention -> dm -> mute -> kick -> ban
 
 ``delete`` is the primary action (removes the content) and runs first; the others are
 best-effort and never slow or block it. Actions run in the same ``on_message`` pass so
@@ -56,10 +56,10 @@ class ActionRunner:
         if self.actions.delete and self.permissions.delete(author) and await self._delete(message):
             actions_run.append("delete")
 
-        if self.actions.ping and self.permissions.ping() and await self._ping(
+        if self.actions.mention and self.permissions.mention() and await self._mention(
             message, source, warnings, reasons, media_hash
         ):
-            actions_run.append("ping")
+            actions_run.append("mention")
 
         if self.actions.dm and self.permissions.dm() and await self._dm(author, source, warnings, reasons):
             actions_run.append("dm")
@@ -90,7 +90,7 @@ class ActionRunner:
             return True
         return False
 
-    async def _ping(
+    async def _mention(
         self,
         message: discord.Message,
         source: str,
@@ -118,7 +118,7 @@ class ActionRunner:
             else:
                 await message.channel.send(embed=embed)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("ping failed: %s", exc)
+            logger.warning("mention failed: %s", exc)
         else:
             return True
         return False

@@ -86,7 +86,7 @@ class ActionPermissions:
             and self._ctx.ranked_above(author)
         )
 
-    def ping(self) -> bool:
+    def mention(self) -> bool:
         return self._ctx.has_bit(Permissions(send_messages=True))
 
     def dm(self) -> bool:

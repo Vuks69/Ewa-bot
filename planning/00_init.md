@@ -7,7 +7,7 @@ It should be well-suited to running in a Docker/Podman container. It needs to us
 - minimal latency from message receipt to verdict (and action if configured)
 - actions (any combo)
   - delete offending message
-  - ping user
+  - mention user
   - DM user
   - mute
   - kick

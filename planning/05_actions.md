@@ -13,7 +13,7 @@ Any subset of these may be configured per guild (`02_config.md` §2/§4):
 | Action        | Result                                    |
 | ------------- | ----------------------------------------- |
 | `delete`      | Delete the offending message.             |
-| `ping`        | Send a message in-channel (or log channel).|
+| `mention`     | Send a message in-channel (or log channel).|
 | `dm`          | DM the offending member.                  |
 | `mute`        | Apply a timed-out-member timeout.         |
 | `kick`        | Kick the offending member.                |
@@ -30,7 +30,7 @@ failed action is logged, not fatal (`05 §5`).
 | Action        | discord.py flag       | Current bit             |
 | ------------- | --------------------- | ----------------------- |
 | `delete`      | `manage_messages`     | `MANAGE_MESSAGES` 1<<13 |
-| `ping`        | `send_messages`       | `SEND_MESSAGES` 1<<11   |
+| `mention`     | `send_messages`       | `SEND_MESSAGES` 1<<11   |
 | `dm`          | *(none)*              | —                       |
 | `mute`        | `moderate_members`    | `MODERATE_MEMBERS` 1<<40|
 | `kick`        | `kick_members`        | `KICK_MEMBERS` 1<<1     |
@@ -62,7 +62,7 @@ ban) the bot's role sitting above the target member's highest role. Gate each ac
 both before attempting it.
 
 `→ decision`: for the guild-level actions (mute/kick/ban) compute the hierarchy against
-`guild.me`; for `delete` and `ping` also verify the *channel* (an action in a channel
+`guild.me`; for `delete` and `mention` also verify the *channel* (an action in a channel
 where the bot lacks the bit — e.g. a forum post vs. the main channel — must be skipped).
 
 ---
@@ -74,7 +74,7 @@ where the bot lacks the bit — e.g. a forum post vs. the main channel — must 
 ```
 run_actions(message, verdict):
   if delete: attempt_delete(message)          # primary — remove the content
-  if ping:   attempt_ping(message)            # in-channel or log channel
+  if mention:   attempt_mention(message)            # in-channel or log channel
   if mute:   attempt_mute(author)
   if kick:   attempt_kick(author)
   if ban:    attempt_ban(author)
@@ -83,7 +83,7 @@ run_actions(message, verdict):
 - **delete** — `await message.delete()`. Deleting a member's *own* message only needs
   `MANAGE_MESSAGES`; deleting *another* member's message additionally needs the bot above
   that member (see §5).
-- **ping** — send a **Discord embed** (via `channel.send(embed=..., view=...)` or
+- **mention** — send a **Discord embed** (via `channel.send(embed=..., view=...)` or
   `followup.send(...)`). Keep the embed factual (detection result + warning, not a medical
   claim — `01_sources.md` §2). ⚠ **Do not** authoritatively assert the media
   "would cause seizures"; surface the library's `.warnings` (e.g. `profile_coverage_partial`)
@@ -121,7 +121,7 @@ detection and action. Catch `NotFound`/`Forbidden` on delete and treat it as han
 not try to delete a message it did not post unless it has `MANAGE_MESSAGES` for it, and
 never delete another member's message without the hierarchy check.
 
-⚠ gotcha — **action feedback loop:** if the bot pings/DMs in the same channel, it will
+⚠ gotcha — **action feedback loop:** if the bot mentions/DMs in the same channel, it will
 trigger `MESSAGE_CREATE` again — but bot/webhook messages are filtered in step 1, so no
 loop. Confirm the bot ignores its own and other bots' messages.
 
@@ -138,7 +138,7 @@ the DM anyway (e.g. "Direct Messages from all members" is off). An `author.send(
 fail with `Forbidden` even though the action is "permitted".
 
 `→ decision`: catch `Forbidden` on the DM and **skip it gracefully** (log), continuing
-with any remaining actions. Never let a failed DM fail delete/ping/mute/kick/ban.
+with any remaining actions. Never let a failed DM fail delete/mention/mute/kick/ban.
 
 ---
 
@@ -147,7 +147,7 @@ with any remaining actions. Never let a failed DM fail delete/ping/mute/kick/ban
 If the bot lacks the bits/hierarchy for *every* configured action (or none are
 configured), the trigger is still logged (`03_telemetry.md` §5) but nothing is acted on.
 
-`→ decision`: if `ping`/`delete` are configured but the bot is permission-blocked, log a
+`→ decision`: if `mention`/`delete` are configured but the bot is permission-blocked, log a
 `action_skipped` entry with the reason (missing bit / hierarchy / overwrite) so an admin
 can see why moderation did not occur. Do **not** silently swallow — this is the failure
 mode worth alerting on.

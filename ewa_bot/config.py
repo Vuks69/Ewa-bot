@@ -14,7 +14,7 @@ JSON schema (version 1):
       "bypass_roles": [111111111111111111],
       "log_channel_id": 333333333333333333,
       "whitelist": ["<hex>", "..."],
-      "actions": {"delete": true, "ping": false, "dm": false, "mute": false,
+      "actions": {"delete": true, "mention": false, "dm": false, "mute": false,
                   "kick": false, "ban": false}
     }
 
@@ -47,7 +47,7 @@ class ActionFlags:
     """
 
     delete: bool = False
-    ping: bool = False
+    mention: bool = False
     dm: bool = False
     mute: bool = False
     kick: bool = False
@@ -59,7 +59,7 @@ class ActionFlags:
             name
             for name, value in (
                 ("delete", self.delete),
-                ("ping", self.ping),
+                ("mention", self.mention),
                 ("dm", self.dm),
                 ("mute", self.mute),
                 ("kick", self.kick),
@@ -100,7 +100,7 @@ class GuildConfig:
         actions_raw = data.get("actions", {}) or {}
         actions = ActionFlags(
             delete=bool(actions_raw.get("delete", False)),
-            ping=bool(actions_raw.get("ping", False)),
+            mention=bool(actions_raw.get("mention", False)),
             dm=bool(actions_raw.get("dm", False)),
             mute=bool(actions_raw.get("mute", False)),
             kick=bool(actions_raw.get("kick", False)),

@@ -55,8 +55,8 @@ ewa_bot/
   permissions.py     # config gate + action permission bits + role hierarchy
   media.py           # attachment vs pasted-URL classification; media URL sniffing
   scan.py            # thin wrapper: analyze_file(path, AnalysisOptions(quick=True))
-  actions.py         # delete/ping/dm/mute/kick/ban, each permission-gated
-  presentation.py    # Discord embeds + Components-v2 (LayoutView) builders for ping/log/reply
+  actions.py         # delete/mention/dm/mute/kick/ban, each permission-gated
+  presentation.py    # Discord embeds + Components-v2 (LayoutView) builders for mention/log/reply
   caching.py         # in-memory hash cache (whitelist + triggering); hash()
   telemetry.py       # trigger log, false-positive log (only if TELEMETRY_ENABLED)
   logging_config.py  # discord.py uses stdlib logging — configure here
@@ -99,7 +99,7 @@ on_message(message):
 
 `→ decision`: `RECALL_PRIOR` skips detect but **still runs the configured actions** for
 the current message (a repeat of known-bad media should be cleaned up; use the current
-author for ping/dm, not the original poster).
+author for mention/dm, not the original poster).
 
 ---
 
@@ -175,7 +175,7 @@ tuned.
 
 ## 7. Responses & logging — embeds + Components v2
 
-`→ decision`: every message the bot sends to a channel — the **ping** action, the
+`→ decision`: every message the bot sends to a channel — the **mention** action, the
 **log-channel** post (`05_actions.md`), and the **report-fp** confirmation (`03_telemetry.md`
 §4) — is a Discord **embed**, never a plain text line. The embed carries the detection
 verdict, the library's `.warnings` (e.g. `profile_coverage_partial`), and what action ran.
@@ -203,7 +203,7 @@ standard `view=` parameter — `channel.send(view=...)`,
 same mechanism as `ui.View`.
 
 `→ decision`: build the embed and its `LayoutView` in one `presentation.py` module so the
-ping, the log post, and the report-fp reply share a single format. The embed conveys only
+mention, the log post, and the report-fp reply share a single format. The embed conveys only
 factual detection output (verdict + warnings + actions run) — never an authoritative
 medical claim (`01_sources.md` §2, `05_actions.md` §4).
 

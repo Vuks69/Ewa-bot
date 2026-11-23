@@ -35,7 +35,7 @@ from .telemetry import Telemetry
 
 logger = logging.getLogger(__name__)
 
-# Attach the report-fp ``LayoutView`` to the ping embed for that long.
+# Attach the report-fp ``LayoutView`` to the mention embed for that long.
 _REPORT_FP_TIMEOUT = 180.0
 
 
@@ -231,7 +231,7 @@ class EwaBot(commands.Bot):
     async def _on_report_fp_click(
         self, interaction: discord.Interaction, media_hash: str
     ) -> None:
-        """Button on the ping embed: add the hash to the guild whitelist."""
+        """Button on the mention embed: add the hash to the guild whitelist."""
         guild_id = interaction.guild.id
         config = self._config.load(guild_id)
         promoted = False

@@ -30,7 +30,7 @@ from .config import ActionFlags
 logger = logging.getLogger(__name__)
 
 # Valid action flags, in config order.
-ACTION_NAMES: tuple[str, ...] = ("delete", "ping", "dm", "mute", "kick", "ban")
+ACTION_NAMES: tuple[str, ...] = ("delete", "mention", "dm", "mute", "kick", "ban")
 
 
 def _bot(interaction: discord.Interaction) -> "EwaBot":  # type: ignore[name-defined]  # noqa: F821
@@ -142,7 +142,7 @@ async def config_log(interaction: discord.Interaction, channel: Optional[discord
     await interaction.response.send_message(f"Log channel set to {target}.", ephemeral=True)
 
 
-@ac.command(name="config-actions", description="Set the enabled action subset, e.g. delete,ping,dm.")
+@ac.command(name="config-actions", description="Set the enabled action subset, e.g. delete,mention,dm.")
 async def config_actions(interaction: discord.Interaction, actions: str) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message("You are not authorized to configure this guild.", ephemeral=True)
