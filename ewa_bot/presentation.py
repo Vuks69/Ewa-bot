@@ -1,7 +1,7 @@
 """Presentation: Discord embeds + Components v2 (``discord.ui.LayoutView``) builders.
 
-Every message the bot sends — the ping, the log-channel post, the report-fp reply — is a
-Discord **embed**, never plain text. The embeds carry only *factual detection output*:
+Every message the bot sends — the ping action embed, the ``/ping`` command reply, the
+log-channel post, the report-fp reply — is a Discord **embed**, never plain text. The embeds carry only *factual detection output*:
 the verdict, the library's ``.warnings``, and which actions ran. They never assert an
 authoritative medical claim (``01_sources.md`` §2, ``05_actions.md`` §4).
 
@@ -52,6 +52,19 @@ def trigger_embed(
     if warnings:
         embed.add_field(name="Scan notes", value=_truncate(", ".join(sorted(set(warnings)))), inline=False)
     return embed
+
+
+def ping_embed(*, latency: float) -> discord.Embed:
+    """Embed for the ``/ping`` command. Reports the gateway (WebSocket) heartbeat latency."""
+    if latency != latency:  # float('nan'): heartbeat not yet measured
+        value = "n/a (heartbeat not yet measured)"
+    else:
+        value = f"{latency * 1000:.1f} ms"
+    return discord.Embed(
+        title="Ping",
+        description=f"Gateway heartbeat: **{value}**",
+        color=0x2ECC71,
+    )
 
 
 def report_confirmation_embed(*, actions_run: list[str]) -> discord.Embed:

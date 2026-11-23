@@ -1,5 +1,8 @@
 """Slash-command surface: configuration + report-fp (``02_config.md`` §6).
 
+The ``ping`` command is a diagnostic: it reports the gateway heartbeat latency and is not
+gated by :func:`permissions.can_configure`.
+
 Slash commands are required here (not optional): they arrive via interactions and do
 *not* depend on ``MESSAGE_CONTENT``, so they pass Discord's verified privileged-intent
 policy. ``MESSAGE_CONTENT`` is used solely for media scanning (``04_architecture.md`` §1).
@@ -241,6 +244,17 @@ async def status(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
+@ac.command(name="ping", description="Report the bot's gateway heartbeat latency.")
+async def ping(interaction: discord.Interaction) -> None:
+    from . import presentation
+
+    bot = _bot(interaction)
+    # ``Client.latency`` is the gateway (WebSocket) heartbeat in seconds, or nan until the
+    # first heartbeat ack; ``ping_embed`` formats both cases.
+    embed = presentation.ping_embed(latency=bot.latency)
+    await interaction.response.send_message(embed=embed)
+
+
 @ac.command(name="report-fp", description="Flag media in the target message as a false positive (logged for review).")
 async def report_fp(
     interaction: discord.Interaction,
@@ -310,5 +324,6 @@ def commands() -> list[ac.Command]:
         enable,
         disable,
         status,
+        ping,
         report_fp,
     ]
