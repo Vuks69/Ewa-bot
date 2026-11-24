@@ -1,4 +1,5 @@
-"""Slash-command surface: configuration + report-fp (``02_config.md`` §6).
+"""Slash-command surface: configuration (``02_config.md`` §6). Report-fp is a staff-only
+button on the #mod-log embed (see :class:`ReportFalsePositiveView`), not a slash command.
 
 The ``ping`` command is a diagnostic: it reports the gateway heartbeat latency and is not
 gated by :func:`permissions.can_configure`.
@@ -7,12 +8,12 @@ Slash commands are required here (not optional): they arrive via interactions an
 *not* depend on ``MESSAGE_CONTENT``, so they pass Discord's verified privileged-intent
 policy. ``MESSAGE_CONTENT`` is used solely for media scanning (``04_architecture.md`` §1).
 
-Every configuration command is gated by :func:`permissions.can_configure`. The
-``report-fp`` command is permissive (any member) and appends to the false-positive log,
-which is telemetry-gated.
+Every configuration command is gated by :func:`permissions.can_configure`. The report-fp
+button reuses that gate, so only staff can mark flagged media as a false positive.
 
-Each command mutates and immediately persists the per-guild config (``02_config.md`` §6).
-The command list is exposed via :func:`commands` for the bot to register on its tree.
+Each configuration command mutates and immediately persists the per-guild config
+(``02_config.md`` §6). The command list is exposed via :func:`commands` for the bot to
+register on its tree.
 """
 
 from __future__ import annotations
@@ -278,61 +279,57 @@ async def ping(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(embed=embed)
 
 
-@ac.command(
-    name="report-fp",
-    description="Report media in this message as a false positive (adds it to this guild's overrides).",
-)
-async def report_fp(
-    interaction: discord.Interaction,
-    message_id: Optional[int] = None,
-) -> None:
-    from . import media as media_module
+class ReportFalsePositiveView(discord.ui.View):
+    """The "Report false positive" button on a #mod-log embed (staff-only).
 
-    bot = _bot(interaction)
-    # Any member may report — it adds the media to this guild's overrides (a config op).
-    if interaction.guild is None:
-        await interaction.response.send_message("Run this in a guild.", ephemeral=True)
-        return
+    The flagged message is deleted by the bot before anyone can act on it, so the only
+    surviving copy of the media is this log embed. The button reports by the durable
+    ``digest`` (blake2b-512) captured when the embed was posted — not by a message id.
+    Marking a false positive adds the digest to the guild's overrides, so a staff click
+    resolves it in one step (``03_telemetry.md`` §4.1).
+    """
 
-    target = interaction.message
-    if message_id is not None:
-        try:
-            target = await interaction.channel.fetch_message(message_id)
-        except discord.HTTPException:
-            await interaction.response.send_message("Could not find that message.", ephemeral=True)
+    def __init__(self, *, bot: "EwaBot", guild_id: int, digest: str) -> None:
+        super().__init__(timeout=None)  # never expires; the log entry persists
+        self.bot = bot
+        self.guild_id = guild_id
+        self.digest = digest
+        button = discord.ui.Button(
+            label="Report false positive",
+            style=discord.ButtonStyle.primary,
+            custom_id="fp_report",
+        )
+        button.callback = self._on_button
+        self.add_item(button)
+
+    async def _on_button(self, interaction: discord.Interaction) -> None:
+        # Staff-only: adding to the overrides is a config op (`03_telemetry.md` §4.1).
+        if _authorized(interaction) is not True:
+            await interaction.response.send_message(
+                "Only staff can mark this media as a false positive.", ephemeral=True
+            )
             return
 
-    items = await media_module.collect_media(target, http=bot._http)
-    if not items:
-        await interaction.response.send_message("No media found in that message to report.", ephemeral=True)
-        return
+        config = self.bot.config_for(self.guild_id)
+        config.override.add(self.digest)  # idempotent; also records the first occurrence
+        self.bot.save_config(self.guild_id, config)
 
-    # Persist each item's hash as a per-guild override (`03_telemetry.md` §4.1).
-    config = bot.config_for(interaction.guild.id)
-    for item in items:
-        config.override.add(media_hash(item.data))
-    bot.save_config(interaction.guild.id, config)
-
-    # Append to the false-positive telemetry log when telemetry is enabled (optional).
-    if bot._telemetry.enabled:
-        for item in items:
-            bot._telemetry.log_false_positive(
+        # Append to the false-positive telemetry log when telemetry is enabled (optional).
+        if self.bot._telemetry.enabled:
+            self.bot._telemetry.log_false_positive(
                 {
                     "ts": _now_iso(),
-                    "guild_id": interaction.guild.id,
+                    "guild_id": self.guild_id,
                     "reporter_id": interaction.user.id,
-                    "channel_id": interaction.channel_id,
-                    "media_hash": media_hash(item.data),
-                    "source": item.source(),
+                    "media_hash": self.digest,
                 }
             )
-        note = " (logged for review)"
-    else:
-        note = ""
 
-    await interaction.response.send_message(
-        f"Added {len(items)} media item(s) to this guild's overrides.{note}", ephemeral=True
-    )
+        await interaction.response.send_message(
+            f"Marked this media as a false positive. "
+            f"This guild now has {len(config.override)} override(s).",
+            ephemeral=True,
+        )
 
 
 def _now_iso() -> str:
@@ -549,7 +546,6 @@ def commands() -> list[ac.Command]:
         disable,
         status,
         ping,
-        report_fp,
         list_overrides,
         check_override,
         remove_override,

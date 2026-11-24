@@ -50,7 +50,9 @@ ewa_bot/
   __init__.py
   main.py            # load env early (TELEMETRY_ENABLED), configure logging, run bot
   bot.py             # event hooks + the scanning pipeline (wires the modules below)
-  app_commands.py    # slash-command definitions (config + report-fp + diagnostic /ping); registered on bot.tree
+  app_commands.py    # slash-command definitions (config + diagnostic /ping) + the
+                      # staff-only report-fp button on the #mod-log embed;
+                      # registered on bot.tree
   config.py          # per-guild JSON load/save, settings dataclass, can_configure()
   permissions.py     # config gate + action permission bits + role hierarchy
   media.py           # attachment vs pasted-URL classification; media URL sniffing
@@ -181,9 +183,11 @@ the **log-channel** post (`05_actions.md`), and non-ephemeral confirmations (`03
 and what action ran. Transient ephemeral acks ("Guild enabled", "Could not find that message")
 may be plain text.
 
-Interactive report-fp is a **slash command** rather than a button on the trigger embed: a
-Components-v2 button can't ride on an embed in the same request (`03_telemetry.md`).
-Components v2 itself (the newer message-components layout Discord shipped) remains
+Interactive report-fp is a **button on the #mod-log embed** (staff-only), not a slash
+command and not a button on the *trigger* embed: a button can't ride on an embed in the
+same request (`03_telemetry.md`), and the flagged message is deleted by the bot before
+anyone can act on it. The log embed is posted in its own request, so a button rides on it
+fine. Components v2 itself (the newer message-components layout Discord shipped) remains
 available for future interactive pieces.
 
 **Verified — discord.py supports Components v2.** Per the discord.py changelog
@@ -205,12 +209,12 @@ standard `view=` parameter — `channel.send(view=...)`,
 `interaction.response.send_message(view=...)`, `interaction.followup.send(view=...)` — the
 same mechanism as `ui.View`.
 
-`→ decision`: build the embed in `presentation.py` so the send_warning, the log post, and the
-report-fp reply share a single format. The embed conveys only
-factual detection output (verdict + warnings + actions run) — never an authoritative
-medical claim (`01_sources.md` §2, `05_actions.md` §4).
+`→ decision`: build the embed in `presentation.py` so the send_warning and the log post share
+a single format. The embed conveys only factual detection output (verdict + warnings +
+actions run) — never an authoritative medical claim (`01_sources.md` §2, `05_actions.md` §4).
 
 `→ gotcha`: a `LayoutView` must be sent **with** the message whose components it provides —
 it can't be attached to a message the bot didn't send the view with. It must be built from
 within the running loop, and the v2 layout is validated server-side, so a malformed
-`LayoutView` raises at send time.
+`LayoutView` raises at send time. This is exactly why the report-fp button rides on the
+*log* embed (posted in its own request), not the trigger embed (same request as the flag).

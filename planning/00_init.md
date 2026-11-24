@@ -48,4 +48,6 @@ Startup env TELEMETRY_ENABLED, default false.
 If enabled:
 - preserves a log in the persistent data directory of all media that was deemed triggering
   - what about direct media uploads? discord's hosting isn't reliable, that URL may as well turn into a 404 within minutes. save a file hash?
-- enables a "report false positive" command that goes into a false positive log for further analysis by the bot hoster.
+- enables a "report false positive" flow (a staff-only button on the #mod-log embed,
+  `03_telemetry.md` §4.1) that lets staff mark flagged media as a false positive; when
+  `TELEMETRY_ENABLED` it also appends to a false-positive log for analysis by the bot hoster.

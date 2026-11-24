@@ -4,7 +4,8 @@ Every embed the bot sends — the send_warning action embed, the ``/ping`` comma
 log-channel post — carries only factual detection output, never an authoritative medical claim
 (``01_sources.md`` §2, ``05_actions.md`` §4).
 
-Interactive actions (reporting a false positive) are slash commands, not button components.
+Interactive actions (reporting a false positive) are button components on the
+#mod-log embed (see ``app_commands.ReportFalsePositiveView``), not slash commands.
 """
 
 from __future__ import annotations

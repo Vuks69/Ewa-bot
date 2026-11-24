@@ -110,7 +110,8 @@ ewa_bot/
   __init__.py
   main.py          # load env, logging, run
   bot.py           # event hooks + scanning pipeline
-  app_commands.py  # slash commands (config + report-fp)
+  app_commands.py  # slash commands (config + diagnostic /ping) + the staff-only
+                   # report-fp button on the #mod-log embed
   config.py        # per-guild JSON load/save, settings, can_configure()
   permissions.py   # config gate + permission bits + role hierarchy
   media.py         # attachment vs pasted-URL classification; URL sniffing

@@ -34,7 +34,8 @@ plan-first repo).
 ewa_bot/
   main.py            # load env early (TELEMETRY_ENABLED), configure logging, run bot
   bot.py             # event hooks + the scanning pipeline (wires the modules below)
-  app_commands.py    # slash-command definitions (config + report-fp)
+  app_commands.py    # slash-command definitions (config + diagnostic /ping) + the
+                     # staff-only report-fp button on the #mod-log embed
   config.py          # per-guild JSON load/save, settings dataclass, can_configure()
   permissions.py     # config gate + action permission bits + role hierarchy
   media.py           # attachment vs pasted-URL classification; media URL sniffing

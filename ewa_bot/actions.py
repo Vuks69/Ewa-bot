@@ -111,8 +111,9 @@ class ActionRunner:
         return False
 
     async def _send_warning(self, message: discord.Message) -> bool:
-        # Header + footer only — no body, no medical claim. Interactive report-fp stays
-        # reachable via the `/report-fp` slash command, not a button component.
+        # Header + footer only — no body, no medical claim. The report-fp
+        # false-positive flow is a staff-only button on the #mod-log embed
+        # (`03_telemetry.md` §4.1), not a slash command.
         embed = presentation.trigger_embed()
         try:
             await message.channel.send(embed=embed)

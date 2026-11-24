@@ -115,23 +115,27 @@ shared store (all instances read/write the mounted file, or a small shared DB) �
 in-memory copy does not spread across instances.
 
 1. **Per-guild override (persistent).** A hash that has been confirmed safe. Members with
-   configure permissions can add/remove hashes; the "report false positive" command adds
-   them. A hash on the override list **skips detect** for that guild.
-2. **Report false positive (telemetry).** When `TELEMETRY_ENABLED`, a command lets a user
-   flag media the bot flagged as a false positive. The hash + metadata is appended to a
-   false-positive log for the hoster to analyze; an admin can then promote it to the
-   an override. Report-fp is a slash command (no `MESSAGE_CONTENT` needed) — there is no
-   report-fp button on the trigger embed (a Components-v2 button can't ride on an embed
-   in the same request — see `04_architecture.md` §7).
+    configure permissions can add/remove hashes; the staff-only report-fp button on the
+    #mod-log embed adds them (see item 2). A hash on the override list **skips detect** for
+    that guild.
+2. **Report false positive (telemetry).** A staff-only button on the #mod-log embed lets
+    staff flag media the bot flagged as a false positive. The log embed is where the flagged
+    media survives (the original message is deleted by the bot), so it reports by the
+    durable media hash rather than a message id. Clicking adds the hash to the guild's
+    overrides and appends the hash + reporter to a false-positive log (only when
+    `TELEMETRY_ENABLED`). It is a button component, not a slash command — a slash command
+    cannot target a message the bot has already deleted (`02_config.md` §6,
+    `04_architecture.md` §7).
 
 `→ decision`: the override is **per-guild only** (a false positive in one guild does not
 override it elsewhere). Store per-guild overrides in the config file's `actions`/a
 `override` block or a small `override` field in the per-guild config file.
 
-`→ decision`: **who can report?** Keep it permissive but bounded — any member may
-`report-fp` (it only adds data to a log), but only a configure-permission holder can
-promote it to an override or remove one. This matches the config gate in
-`02_config.md` §3.
+`→ decision`: **who can act?** Staff-only. The button is gated by the same configure
+permission check as the config commands (`02_config.md` §3); a non-staff clicker is told
+only staff can mark media as a false positive. This collapses the old "any member reports,
+admin promotes" two-tier into one staff-gated action (the button both reports and adds the
+override).
 
 ---
 
@@ -160,7 +164,8 @@ Object shape:
 
 ### 5.2 False-positive log
 
-`data/telemetry/false_positives.jsonl`, appended by the `report-fp` command:
+`data/telemetry/false_positives.jsonl`, appended when a staff member clicks the report-fp
+button (only when `TELEMETRY_ENABLED`):
 
 ```json
 {"ts": "2026-11-22T20:40:00Z", "guild_id": 111, "reporter_id": 555,

@@ -91,9 +91,11 @@ run_actions(message, verdict):
 - **send_warning** — send a short **Discord embed** (header + footer only) via
   `channel.send(embed=...)`. It is **not** a medical claim — `01_sources.md` §2.
   ⚠ **Do not** authoritatively assert the media "would cause seizures". Report a
-  false positive via the `/report-fp` slash command — a Components-v2 button can't
-  ride on an embed in the same request (see `04_architecture.md` §7). The embed is
-  built by `presentation.py`.
+  false positive via the staff-only "Report false positive" **button on the #mod-log
+  embed** — the flagged message is deleted before anyone can act, so the button rides
+  on the log embed (its own request), not the trigger embed (`04_architecture.md` §7).
+  The embed is built by `presentation.py`.
+   The embed is built by `presentation.py`.
 - **send_warning_private** — `await author.send(...)`. No permission bit, but see §6.
 - **mute/kick/ban** — `await member.timeout(...)` / `member.kick()` / `member.ban()`.
   Requires the bit *and* hierarchy (§3).

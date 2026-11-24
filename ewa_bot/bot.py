@@ -267,6 +267,13 @@ class EwaBot(commands.Bot):
             if item.kind == "upload"
             else None
         )
+        # Staff-only "Report false positive" button on the log embed (`03_telemetry.md` §4.1).
+        # The flagged message is gone by the time anyone acts, so this is the only surviving
+        # copy; it reports by the durable ``verdict.digest`` captured here.
+        from . import app_commands
+        view = app_commands.ReportFalsePositiveView(
+            bot=self, guild_id=message.guild.id, digest=verdict.digest
+        )
         try:
             await channel.send(
                 files=files,
@@ -277,6 +284,7 @@ class EwaBot(commands.Bot):
                     media_url=media_url,
                     actions_run=actions_run,
                 ),
+                view=view,
             )
         except discord.HTTPException as exc:
             logger.warning("Log post to %s failed: %s", config.log_channel_id, exc)
