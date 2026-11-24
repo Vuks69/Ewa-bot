@@ -35,9 +35,6 @@ from .telemetry import Telemetry
 
 logger = logging.getLogger(__name__)
 
-# Attach the report-fp ``LayoutView`` to the mention embed for that long.
-_REPORT_FP_TIMEOUT = 180.0
-
 
 class EwaBot(commands.Bot):
     """Slash-command bot: scan messages, act on triggering media."""
@@ -213,7 +210,6 @@ class EwaBot(commands.Bot):
         runner = actions_module.ActionRunner(
             permissions=ActionPermissions(ctx),
             actions=config.actions,
-            on_report_fp=self._on_report_fp_click,
         )
         return await runner.run(
             message=message,
@@ -248,48 +244,6 @@ class EwaBot(commands.Bot):
             "skipped_whitelist": verdict.skipped_whitelist,
         }
         self._telemetry.log_trigger(payload)
-
-    # --- report false positive (button) ----------------------------------
-
-    async def _on_report_fp_click(
-        self, interaction: discord.Interaction, media_hash: str
-    ) -> None:
-        """Button on the mention embed: add the hash to the guild whitelist."""
-        guild_id = interaction.guild.id
-        config = self._config.load(guild_id)
-        promoted = False
-        if media_hash:
-            if media_hash not in config.whitelist:
-                config.whitelist.add(media_hash)
-                self._cache.load_whitelist(guild_id, config.whitelist)
-                self._config.save(guild_id, config)
-                promoted = True
-            if self._telemetry.enabled:
-                self._telemetry.log_false_positive(
-                    {
-                        "ts": _now_iso(),
-                        "guild_id": guild_id,
-                        "reporter_id": interaction.user.id,
-                        "channel_id": interaction.channel_id,
-                        "media_hash": media_hash,
-                    }
-                )
-
-        try:
-            await self._confirm(interaction, promoted=promoted)
-        except discord.HTTPException as exc:  # pragma: no cover - already-acknowledged
-            logger.debug("Report-fp confirmation failed: %s", exc)
-
-    async def _confirm(
-        self, interaction: discord.Interaction, promoted: bool
-    ) -> None:
-        embed = presentation.report_confirmation_embed(actions_run=[])
-        if promoted:
-            embed.set_footer(text="Whitelisted for this guild")
-        if interaction.response.is_finished():
-            await interaction.followup.send(embed=embed, ephemeral=True)
-        else:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # --- analysis-result helpers -----------------------------------------
 

@@ -56,7 +56,7 @@ ewa_bot/
   media.py           # attachment vs pasted-URL classification; media URL sniffing
   scan.py            # thin wrapper: analyze_file(path, AnalysisOptions(quick=True))
   actions.py         # delete/mention/dm/mute/kick/ban, each permission-gated
-  presentation.py    # Discord embeds + Components-v2 (LayoutView) builders for mention/log/reply
+  presentation.py    # Discord embeds for the mention/log/reply messages
   caching.py         # in-memory hash cache (whitelist + triggering); hash()
   telemetry.py       # trigger log, false-positive log (only if TELEMETRY_ENABLED)
   logging_config.py  # discord.py uses stdlib logging — configure here
@@ -180,8 +180,10 @@ tuned.
 §4) — is a Discord **embed**, never a plain text line. The embed carries the detection
 verdict, the library's `.warnings` (e.g. `profile_coverage_partial`), and what action ran.
 
-Interactive pieces of those messages (a "report false positive" button, a dismiss action)
-use **Components v2** — the newer message-components layout Discord shipped.
+Interactive report-fp is a **slash command** rather than a button on the trigger embed: a
+Components-v2 button can't ride on an embed in the same request (`03_telemetry.md`).
+Components v2 itself (the newer message-components layout Discord shipped) remains
+available for future interactive pieces.
 
 **Verified — discord.py supports Components v2.** Per the discord.py changelog
 (discordpy.readthedocs.io), **Components v2 landed in discord.py v2.6.0** (GH-10166):
@@ -202,8 +204,8 @@ standard `view=` parameter — `channel.send(view=...)`,
 `interaction.response.send_message(view=...)`, `interaction.followup.send(view=...)` — the
 same mechanism as `ui.View`.
 
-`→ decision`: build the embed and its `LayoutView` in one `presentation.py` module so the
-mention, the log post, and the report-fp reply share a single format. The embed conveys only
+`→ decision`: build the embed in `presentation.py` so the mention, the log post, and the
+report-fp reply share a single format. The embed conveys only
 factual detection output (verdict + warnings + actions run) — never an authoritative
 medical claim (`01_sources.md` §2, `05_actions.md` §4).
 

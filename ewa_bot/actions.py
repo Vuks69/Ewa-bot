@@ -38,7 +38,6 @@ class ActionRunner:
 
     permissions: ActionPermissions
     actions: object  # config.ActionFlags
-    on_report_fp: object = None
 
     async def run(
         self,
@@ -126,25 +125,17 @@ class ActionRunner:
         reasons: Optional[list[str]],
         media_hash: str = "",
     ) -> bool:
+        # The mention embed carries the factual verdict only, never an authoritative
+        # medical claim. Interactive report-fp stays reachable via the `/report-fp` slash
+        # command (``02_config.md`` §6), not a button component.
         embed = presentation.trigger_embed(
             warnings=warnings,
             reasons=reasons,
             actions_run=self.actions.enabled(),
             source=source,
         )
-        view = None
-        if self.on_report_fp is not None:
-            view = presentation.report_fp_view(
-                guild_id=message.guild.id,
-                media_hash=media_hash,
-                reporter_id=message.author.id,
-                on_click=self.on_report_fp,
-            )
         try:
-            if view is not None:
-                await message.channel.send(embed=embed, view=view)
-            else:
-                await message.channel.send(embed=embed)
+            await message.channel.send(embed=embed)
         except Exception as exc:  # noqa: BLE001
             logger.warning("mention failed: %s", exc)
         else:

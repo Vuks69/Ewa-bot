@@ -87,9 +87,13 @@ run_actions(message, verdict):
   Manage Messages does **not** obey the role hierarchy (topics/permissions), so there is no
   hierarchy check — only the bit. (kick/ban/mute *do* require the bot to sit above the
   target, see §5.)
+- **mention** — send a **Discord embed** via `channel.send(embed=...)`. Keep the embed
+  factual (detection result and warning); it is **not**
+  a medical claim — `01_sources.md` §2. ⚠ **Do not** authoritatively assert the media
   "would cause seizures"; surface the library's `.warnings` (e.g. `profile_coverage_partial`)
-  instead. Attach a **Components-v2 `LayoutView`** to the embed (e.g. a "report false
-  positive" button) — see `04_architecture.md` §7. The embed is built by `presentation.py`.
+  instead. Report a false positive via the `/report-fp` slash command — a Components-v2
+  button can't ride on an embed in the same request (see `04_architecture.md` §7). The
+  embed is built by `presentation.py`.
 - **dm** — `await author.send(...)`. No permission bit, but see §6.
 - **mute/kick/ban** — `await member.timeout(...)` / `member.kick()` / `member.ban()`.
   Requires the bit *and* hierarchy (§3).

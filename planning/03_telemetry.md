@@ -118,11 +118,11 @@ in-memory copy does not spread across instances.
    configure permissions can add/remove hashes; the "report false positive" command adds
    them. A whitelisted hash **skips detect** for that guild.
 2. **Report false positive (telemetry).** When `TELEMETRY_ENABLED`, a command lets a user
-   flag media the bot cleared as a false positive. The hash + metadata is appended to a
+   flag media the bot flagged as a false positive. The hash + metadata is appended to a
    false-positive log for the hoster to analyze; an admin can then promote it to the
-   whitelist. The trigger embed's **report-fp button** is a **Components-v2** action
-   (`discord.ui.LayoutView`, requires discord.py ≥ 2.6.0 — see `04_architecture.md` §7);
-   the command itself is a slash command (no `MESSAGE_CONTENT` needed).
+   whitelist. Report-fp is a slash command (no `MESSAGE_CONTENT` needed) — there is no
+   report-fp button on the trigger embed (a Components-v2 button can't ride on an embed
+   in the same request — see `04_architecture.md` §7).
 
 `→ decision`: the whitelist is **per-guild only** (a false positive in one guild does not
 whitelist it elsewhere). Store per-guild whitelists in the config file's `actions`/a
