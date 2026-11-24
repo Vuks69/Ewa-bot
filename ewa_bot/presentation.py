@@ -1,8 +1,7 @@
 """Presentation: Discord embeds for the bot's messages.
 
 Every embed the bot sends — the send_warning action embed, the ``/ping`` command reply, and the
-log-channel post — carries only *factual detection output*: the verdict, the library's
-``.warnings``, and which actions ran. None of them asserts an authoritative medical claim
+log-channel post — carries only factual detection output, never an authoritative medical claim
 (``01_sources.md`` §2, ``05_actions.md`` §4).
 
 Interactive actions (reporting a false positive) are slash commands, not button components.
@@ -41,27 +40,45 @@ def ping_embed(*, latency: float) -> discord.Embed:
     )
 
 
+_LOG_FOOTER = (
+    "If you believe the media should not have been flagged, please whitelist it and "
+    "alert the bot developer."
+)
+
+
 def log_embed(
     *,
-    guild_name: str,
     channel_name: str,
-    author_name: str,
-    source: str,
-    warnings: Optional[list[str]] = None,
-    reasons: Optional[list[str]] = None,
+    author_id: int,
+    media: str,
+    media_url: Optional[str] = None,
     actions_run: list[str],
+    footer_text: str = _LOG_FOOTER,
 ) -> discord.Embed:
-    """Embed posted to the log channel."""
+    """Embed posted to the log channel: header + newline body + footer, not a medical claim.
+
+    ``media_url`` is only set for pasted-URL media (rendered as ``Media: [url](url)``);
+    direct uploads have no URL to link, so just the filename is shown, and the file is
+    attached spoilered by ``bot._post_log``.
+    """
+    media_label = _truncate(media)
+    media_line = (
+        f"Media: [{media_label}]({media_url})" if media_url else f"Media: {media_label}"
+    )
+    description = "\n".join(
+        (
+            f"Channel: {channel_name}",
+            f"Author: <@{author_id}>",
+            media_line,
+            f"Actions taken: {', '.join(actions_run) or 'none'}",
+        )
+    )
     embed = discord.Embed(
         title="Media flagged",
-        description=f"Triggering media in [{channel_name}]({channel_name})",
+        description=description,
         color=0xF1C409,
     )
-    embed.add_field(name="Guild", value=_truncate(guild_name), inline=True)
-    embed.add_field(name="Author", value=_truncate(author_name), inline=True)
-    embed.add_field(name="Media", value=_truncate(source), inline=True)
-    embed.add_field(name="Actions", value=", ".join(actions_run) or "none", inline=False)
-    embed.set_footer(text="Ewa Bot")
+    embed.set_footer(text=footer_text)
     return embed
 
 

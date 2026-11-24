@@ -16,6 +16,7 @@ Pipeline (``04_architecture.md`` §3, ``03_telemetry.md`` §2):
 from __future__ import annotations
 
 import datetime as _dt
+import io
 import logging
 from typing import Optional
 
@@ -258,17 +259,24 @@ class EwaBot(commands.Bot):
         if channel is None:
             logger.debug("Log channel %s not found; skipping log post", config.log_channel_id)
             return
+        item = verdict.item
+        media = item.source()
+        media_url = item.url if item.kind == "url" else None
+        files = (
+            [discord.File(io.BytesIO(item.data), item.filename or "media", spoiler=True)]
+            if item.kind == "upload"
+            else None
+        )
         try:
             await channel.send(
+                files=files,
                 embed=presentation.log_embed(
-                    guild_name=message.guild.name,
                     channel_name=message.channel.name or str(message.channel),
-                    author_name=str(message.author),
-                    source=verdict.item.source(),
-                    warnings=self._warnings(verdict.result),
-                    reasons=self._reasons(verdict.result),
+                    author_id=message.author.id,
+                    media=media,
+                    media_url=media_url,
                     actions_run=actions_run,
-                )
+                ),
             )
         except discord.HTTPException as exc:
             logger.warning("Log post to %s failed: %s", config.log_channel_id, exc)
@@ -281,11 +289,6 @@ class EwaBot(commands.Bot):
     def _warnings(result) -> list[str]:
         warnings = getattr(result, "warnings", None) if result is not None else None
         return list(warnings) if warnings else []
-
-    @staticmethod
-    def _reasons(result) -> list[str]:
-        reasons = getattr(result, "reasons", None) if result is not None else None
-        return list(reasons) if reasons else []
 
 
 def _now_iso() -> str:
