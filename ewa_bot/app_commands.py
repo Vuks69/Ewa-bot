@@ -460,7 +460,8 @@ async def check_override(
     overrides = bot.config_for(interaction.guild.id).override
 
     if media_or_hash:
-        digest = media_hash(media_or_hash.strip().lower())
+        # The parameter is already a digest; use it directly (don't re-hash a hex string).
+        digest = media_or_hash.strip().lower()
         verdict = "overridden" if digest in overrides else "not overridden"
         await interaction.response.send_message(
             f"Hash `{digest}` — {verdict} for this guild.", ephemeral=True
@@ -503,7 +504,8 @@ async def remove_override(
     removed = 0
 
     if media_or_hash:
-        digest = media_hash(media_or_hash.strip().lower())
+        # The parameter is already a digest; use it directly (don't re-hash a hex string).
+        digest = media_or_hash.strip().lower()
         if digest in config.override:
             config.override.discard(digest)
             bot._cache.remove_override(guild_id, digest)
