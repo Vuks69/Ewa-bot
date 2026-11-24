@@ -372,7 +372,7 @@ class _OverridePageView(discord.ui.View):
         self.prev.callback = self._on_button
         self.add_item(self.prev)
 
-        self.next = discord.ui.Button(emoji="\u25b2", label="Next", style=discord.ButtonStyle.primary)
+        self.next = discord.ui.Button(emoji="\u25b6", label="Next", style=discord.ButtonStyle.primary)
         self.next.custom_id = "ov_next"
         self.next.callback = self._on_button
         self.add_item(self.next)
