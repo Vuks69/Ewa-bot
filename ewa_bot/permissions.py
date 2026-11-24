@@ -4,10 +4,14 @@ Two distinct permission regimes (``02_config.md`` §3-5):
 
 * **Config access** — Administrator OR MANAGE_GUILD, or a configured admin role. The
   raw Administrator bit is fine here (it ignores hierarchy by design).
-* **Moderation actions** — each needs its permission bit *and* the bot's role sitting
-  above the target's highest role. Bit checks ignore hierarchy and channel overwrites,
-  so we use the *computed* values from ``channel.permissions_for(bot)`` and role
-  positions, not raw ``Permissions`` flags.
+* **Moderation actions** — gated on the permission bit *and*, for mute/kick/ban only,
+  the bot's role sitting above the target's highest role. Message deletion (Manage
+  Messages) and mentions (Send Messages) do **not** obey the role hierarchy — Discord's
+  permission hierarchy applies only to role grants/edits/sort and to kick/ban/nickname
+  changes (topics/permissions: *otherwise, permissions do not obey the role hierarchy*),
+  so they gate on the bit alone. Bit checks ignore hierarchy and channel overwrites, so
+  we use the *computed* values from ``channel.permissions_for(bot)`` and role positions,
+  not raw ``Permissions`` flags.
 
 Mute is ``MODERATE_MEMBERS`` (1<<40), not legacy ``MUTE_MEMBERS`` (1<<22).
 """
@@ -82,11 +86,9 @@ class ActionPermissions:
         self._ctx = context
 
     def delete(self, author: Member) -> bool:
-        # Deleting a member's own message needs MANAGE_MESSAGES + hierarchy.
-        return (
-            self._ctx.has_bit(Permissions(manage_messages=True))
-            and self._ctx.ranked_above(author)
-        )
+        # Deleting another user's message needs only MANAGE_MESSAGES; Manage Messages
+        # does NOT obey the role hierarchy (topics/permissions). No hierarchy check.
+        return self._ctx.has_bit(Permissions(manage_messages=True))
 
     def mention(self) -> bool:
         return self._ctx.has_bit(Permissions(send_messages=True))
@@ -113,3 +115,25 @@ class ActionPermissions:
             self._ctx.has_bit(Permissions(ban_members=True))
             and self._ctx.ranked_above(author)
         )
+
+    def skip_reason(self, action: str, author: Member) -> str:
+        """Why ``action`` was blocked ("" when allowed). Drives the ``05_actions.md`` §7
+        skip log so a blocked action is never silently swallowed. Keeps the reason in one
+        place; couples to the bool gates above."""
+        if action == "delete":
+            return "" if self.delete(author) else "bot lacks MANAGE_MESSAGES"
+        if action == "mention":
+            return "" if self.mention() else "bot lacks SEND_MESSAGES"
+        if action == "dm":
+            return ""  # dm is always gate-allowed
+        if action == "mute":
+            bit, missing = Permissions(moderate_members=True), "bot lacks MODERATE_MEMBERS"
+        elif action == "kick":
+            bit, missing = Permissions(kick_members=True), "bot lacks KICK_MEMBERS"
+        else:  # ban
+            bit, missing = Permissions(ban_members=True), "bot lacks BAN_MEMBERS"
+        if not self._ctx.has_bit(bit):
+            return missing
+        if not self._ctx.ranked_above(author):
+            return "bot below target in role hierarchy"
+        return ""

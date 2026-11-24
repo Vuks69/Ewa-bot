@@ -50,28 +50,56 @@ class ActionRunner:
         reasons: Optional[list[str]] = None,
         media_hash: str = "",
     ) -> list[str]:
-        """Run enabled actions that pass their gate; return the ones that ran."""
+        """Run enabled actions that pass their gate; return the ones that ran.
+
+        Actions blocked by a permission/hierarchy gate are logged with their reason
+        (``05_actions.md`` §7) rather than silently skipped.
+        """
         actions_run: list[str] = []
 
-        if self.actions.delete and self.permissions.delete(author) and await self._delete(message):
-            actions_run.append("delete")
+        if self.actions.delete:
+            reason = self.permissions.skip_reason("delete", author)
+            if not reason and await self._delete(message):
+                actions_run.append("delete")
+            elif reason:
+                logger.info("action skipped (delete): %s", reason)
 
-        if self.actions.mention and self.permissions.mention() and await self._mention(
-            message, source, warnings, reasons, media_hash
-        ):
-            actions_run.append("mention")
+        if self.actions.mention:
+            reason = self.permissions.skip_reason("mention", author)
+            if not reason and await self._mention(
+                message, source, warnings, reasons, media_hash
+            ):
+                actions_run.append("mention")
+            elif reason:
+                logger.info("action skipped (mention): %s", reason)
 
-        if self.actions.dm and self.permissions.dm() and await self._dm(author, source, warnings, reasons):
-            actions_run.append("dm")
+        if self.actions.dm:
+            reason = self.permissions.skip_reason("dm", author)
+            if not reason and await self._dm(author, source, warnings, reasons):
+                actions_run.append("dm")
+            elif reason:
+                logger.info("action skipped (dm): %s", reason)
 
-        if self.actions.mute and self.permissions.mute(author) and await self._mute(author):
-            actions_run.append("mute")
+        if self.actions.mute:
+            reason = self.permissions.skip_reason("mute", author)
+            if not reason and await self._mute(author):
+                actions_run.append("mute")
+            elif reason:
+                logger.info("action skipped (mute): %s", reason)
 
-        if self.actions.kick and self.permissions.kick(author) and await self._kick(author):
-            actions_run.append("kick")
+        if self.actions.kick:
+            reason = self.permissions.skip_reason("kick", author)
+            if not reason and await self._kick(author):
+                actions_run.append("kick")
+            elif reason:
+                logger.info("action skipped (kick): %s", reason)
 
-        if self.actions.ban and self.permissions.ban(author) and await self._ban(author):
-            actions_run.append("ban")
+        if self.actions.ban:
+            reason = self.permissions.skip_reason("ban", author)
+            if not reason and await self._ban(author):
+                actions_run.append("ban")
+            elif reason:
+                logger.info("action skipped (ban): %s", reason)
 
         return actions_run
 

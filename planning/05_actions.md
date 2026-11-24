@@ -57,9 +57,11 @@ def bot_ranked_above(member: "Member") -> bool:
     return guild.me.position > member.position
 ```
 
-`→ decision`: an action requires **both** the permission bit *and* (for delete/mute/kick/
-ban) the bot's role sitting above the target member's highest role. Gate each action on
-both before attempting it.
+`→ decision`: an action requires **both** the permission bit *and* (for mute/kick/ban
+only) the bot's role sitting above the target member's highest role. **Message deletion
+(Manage Messages) and mentions (Send Messages) do not obey the role hierarchy** (Discord
+topics/permissions: *otherwise, permissions do not obey the role hierarchy*), so they gate
+on the bit alone. Gate each action on both before attempting it.
 
 `→ decision`: for the guild-level actions (mute/kick/ban) compute the hierarchy against
 `guild.me`; for `delete` and `mention` also verify the *channel* (an action in a channel
@@ -81,11 +83,10 @@ run_actions(message, verdict):
 ```
 
 - **delete** — `await message.delete()`. Deleting a member's *own* message only needs
-  `MANAGE_MESSAGES`; deleting *another* member's message additionally needs the bot above
-  that member (see §5).
-- **mention** — send a **Discord embed** (via `channel.send(embed=..., view=...)` or
-  `followup.send(...)`). Keep the embed factual (detection result + warning, not a medical
-  claim — `01_sources.md` §2). ⚠ **Do not** authoritatively assert the media
+  `MANAGE_MESSAGES`; deleting *another* member's message needs `MANAGE_MESSAGES` too, but
+  Manage Messages does **not** obey the role hierarchy (topics/permissions), so there is no
+  hierarchy check — only the bit. (kick/ban/mute *do* require the bot to sit above the
+  target, see §5.)
   "would cause seizures"; surface the library's `.warnings` (e.g. `profile_coverage_partial`)
   instead. Attach a **Components-v2 `LayoutView`** to the embed (e.g. a "report false
   positive" button) — see `04_architecture.md` §7. The embed is built by `presentation.py`.
@@ -101,9 +102,12 @@ slow the delete.
 
 ## 5. Edge cases that break naive code
 
-⚠ gotcha — **role hierarchy:** a member with `MANAGE_MESSAGES` but a *higher* role than
-the bot still cannot have their messages deleted. Gate delete/mute/kick/ban on
-`bot_ranked_above(member)` as well as the bit.
+⚠ gotcha — **role hierarchy applies only to kick, ban, and role/nickname operations**,
+NOT to message deletion or mentions. Discord's topics/permissions state *otherwise,
+permissions do not obey the role hierarchy*: a member with `MANAGE_MESSAGES` but a
+*higher* role than the bot **can** still have their messages deleted. Gate only
+mute/kick/ban on `bot_ranked_above(member)` as well as the bit; delete and mention gate
+on the bit alone.
 
 ⚠ gotcha — **channel overwrites:** an explicit deny (or ungranted allow) overrides the
 role's default bit. `channel.permissions_for(bot)` applies the `compute_permissions`
