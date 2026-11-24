@@ -164,6 +164,7 @@ class EwaBot(commands.Bot):
         for verdict in triggering:
             actions_run = await self._run_actions(message, config, verdict)
             self._log_trigger(message, verdict, actions_run)
+            await self._post_log(message, config, verdict, actions_run)
 
     async def _scan_one(
         self, item: MediaItem, config: GuildConfig, guild_id: int
@@ -244,6 +245,42 @@ class EwaBot(commands.Bot):
             "skipped_whitelist": verdict.skipped_whitelist,
         }
         self._telemetry.log_trigger(payload)
+
+    async def _post_log(
+        self,
+        message: discord.Message,
+        config: GuildConfig,
+        verdict: MediaVerdict,
+        actions_run: list[str],
+    ) -> None:
+        """Post a detection log to the configured log channel (``02_config.md`` §field).
+
+        Independent of moderation actions: a detected trigger is logged whenever a log
+        channel is configured, even if no action flags are set. Sends an embed (never
+        plain text); failures are logged, not fatal.
+        """
+        if config.log_channel_id is None:
+            return
+        channel = self.get_channel(config.log_channel_id)
+        if channel is None:
+            logger.debug("Log channel %s not found; skipping log post", config.log_channel_id)
+            return
+        try:
+            await channel.send(
+                embed=presentation.log_embed(
+                    guild_name=message.guild.name,
+                    channel_name=message.channel.name or str(message.channel),
+                    author_name=str(message.author),
+                    source=verdict.item.source(),
+                    warnings=self._warnings(verdict.result),
+                    reasons=self._reasons(verdict.result),
+                    actions_run=actions_run,
+                )
+            )
+        except discord.HTTPException as exc:
+            logger.warning("Log post to %s failed: %s", config.log_channel_id, exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Log post failed: %s", exc)
 
     # --- analysis-result helpers -----------------------------------------
 
