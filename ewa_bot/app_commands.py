@@ -441,13 +441,58 @@ async def list_overrides(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(embed=view._embed(), view=view, ephemeral=True)
 
 
+async def _resolve_media_digests(
+    interaction: discord.Interaction,
+    *,
+    bot: "EwaBot",  # noqa: F821
+    hash_value: Optional[str] = None,
+    url: Optional[str] = None,
+    attachment: Optional[discord.Attachment] = None,
+) -> list[tuple[str, str]]:
+    """Resolve override inputs to ``(digest, source)`` pairs (``02_config.md`` §6).
+
+    The three inputs are mutually exclusive; the first provided wins:
+
+    * ``hash_value`` — used verbatim; it is already a digest, never re-hashed.
+    * ``url`` — fetched and sniffed with the same SSRF/blocklist/sniff guard the scanning
+      pipeline uses, returning only media.
+    * ``attachment`` — its bytes are fetched and hashed.
+    * none given — every scannable input on the reply message is collected.
+    """
+    from . import media as media_module
+
+    if hash_value:
+        return [(hash_value.strip().lower(), "hash")]
+    if url:
+        item = await media_module._sniff_url(
+            url,
+            http=bot._http,
+            timeout=bot._policy.download_timeout_seconds,
+            max_bytes=bot._policy.max_bytes,
+        )
+        return [(media_hash(item.data), item.source())] if item is not None else []
+    if attachment is not None:
+        data = await media_module._fetch_attachment(
+            attachment,
+            timeout=bot._policy.download_timeout_seconds,
+            max_bytes=bot._policy.max_bytes,
+        )
+        if data is None:
+            return []
+        return [(media_hash(data), attachment.filename or "attachment")]
+    items = await media_module.collect_media(interaction.message, http=bot._http)
+    return [(media_hash(item.data), item.source()) for item in items]
+
+
 @ac.command(
     name="check-override",
-    description="Check whether a hash (or this message's media) is overridden.",
+    description="Check whether a hash, URL, or attachment is overridden.",
 )
 async def check_override(
     interaction: discord.Interaction,
-    media_or_hash: Optional[str] = None,
+    hash: Optional[str] = None,
+    url: Optional[str] = None,
+    attachment: Optional[discord.Attachment] = None,
 ) -> None:
     from . import media as media_module
 
@@ -458,35 +503,32 @@ async def check_override(
         return
 
     overrides = bot.config_for(interaction.guild.id).override
-
-    if media_or_hash:
-        # The parameter is already a digest; use it directly (don't re-hash a hex string).
-        digest = media_or_hash.strip().lower()
-        verdict = "overridden" if digest in overrides else "not overridden"
-        await interaction.response.send_message(
-            f"Hash `{digest}` — {verdict} for this guild.", ephemeral=True
-        )
-        return
-
-    items = await media_module.collect_media(interaction.message, http=bot._http)
-    if not items:
-        await interaction.response.send_message("No media found in that message to check.", ephemeral=True)
+    results = await _resolve_media_digests(
+        interaction,
+        bot=bot,
+        hash_value=hash,
+        url=url,
+        attachment=attachment,
+    )
+    if not results:
+        await interaction.response.send_message("No media found to check.", ephemeral=True)
         return
     lines = []
-    for item in items:
-        digest = media_hash(item.data)
+    for digest, source in results:
         verdict = "overridden" if digest in overrides else "not overridden"
-        lines.append(f"`{digest}` — {verdict} ({item.source()})")
+        lines.append(f"`{digest}` — {verdict} ({source})")
     await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
 
 @ac.command(
     name="remove-override",
-    description="Remove an override by hash, or by the media in this message.",
+    description="Remove an override by hash, URL, attachment, or this message's media.",
 )
 async def remove_override(
     interaction: discord.Interaction,
-    media_or_hash: Optional[str] = None,
+    hash: Optional[str] = None,
+    url: Optional[str] = None,
+    attachment: Optional[discord.Attachment] = None,
 ) -> None:
     from . import media as media_module
 
@@ -501,30 +543,15 @@ async def remove_override(
         return
     guild_id = interaction.guild.id
     config = bot.config_for(guild_id)
+    results = await _resolve_media_digests(
+        interaction,
+        bot=bot,
+        hash_value=hash,
+        url=url,
+        attachment=attachment,
+    )
     removed = 0
-
-    if media_or_hash:
-        # The parameter is already a digest; use it directly (don't re-hash a hex string).
-        digest = media_or_hash.strip().lower()
-        if digest in config.override:
-            config.override.discard(digest)
-            bot._cache.remove_override(guild_id, digest)
-            bot.save_config(guild_id, config)
-            removed = 1
-        message = (
-            f"Removed `{digest}` from this guild's overrides."
-            if removed
-            else f"Hash `{digest}` is not in this guild's overrides."
-        )
-        await interaction.response.send_message(message, ephemeral=True)
-        return
-
-    items = await media_module.collect_media(interaction.message, http=bot._http)
-    if not items:
-        await interaction.response.send_message("No media found in that message to remove.", ephemeral=True)
-        return
-    for item in items:
-        digest = media_hash(item.data)
+    for digest, _source in results:
         if digest in config.override:
             config.override.discard(digest)
             bot._cache.remove_override(guild_id, digest)
@@ -534,10 +561,12 @@ async def remove_override(
         await interaction.response.send_message(
             f"Removed {removed} override(s) from this guild's overrides.", ephemeral=True
         )
-    else:
+    elif results:
         await interaction.response.send_message(
-            "None of that message's media are in this guild's overrides.", ephemeral=True
+            "None of that input's media are in this guild's overrides.", ephemeral=True
         )
+    else:
+        await interaction.response.send_message("No media found to remove.", ephemeral=True)
 
 
 # --- registration ----------------------------------------------------------

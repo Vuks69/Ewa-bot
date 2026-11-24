@@ -187,8 +187,8 @@ Recommended commands (all gated by `can_configure`, unless noted):
 - `ewa enable` / `ewa disable` — toggle `enabled`.
 - `ewa status` — show the current per-guild config.
 - `ewa list-overrides` — list this guild's overrides, paginated (◀/▶ buttons + page select). Gated.
-- `ewa check-override <hash|media>` — check whether a hash (or the media in the target message) is overridden. Permissive.
-- `ewa remove-override <hash|media>` — remove an override by hash, or by the media in the target message. Gated.
+- `ewa check-override [--hash <hex>] [--url <url>] [--attachment <media>]` — check whether a hash, a URL, or an attachment is overridden. If none is given, the media in the replied-to message is checked. Permissive.
+- `ewa remove-override [--hash <hex>] [--url <url>] [--attachment <media>]` — remove an override by hash, URL, or attachment; or, if none is given, by the media in the replied-to message. Gated.
 - `ewa report-fp` — **button on the #mod-log embed** (not a slash command; see
   `03_telemetry.md` §4.1 item 2): staff mark flagged media as a false positive, which adds
   the media hash to this guild's overrides. Staff-only (gated by `can_configure`).
