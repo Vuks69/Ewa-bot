@@ -25,6 +25,7 @@ from typing import Optional
 import discord
 from discord import app_commands as ac
 
+from .bot import EwaBot
 from .caching import media_hash
 from .config import ActionFlags
 
@@ -46,10 +47,8 @@ OVERRIDE_PAGE_SIZE = 10
 _MAX_PAGE_OPTIONS = 25
 
 
-def _bot(interaction: discord.Interaction) -> "EwaBot":  # type: ignore[name-defined]  # noqa: F821
-    """Resolve the running :class:`EwaBot` from the interaction (lazy import)."""
-    from .bot import EwaBot
-
+def _bot(interaction: discord.Interaction) -> EwaBot:
+    """Resolve the running :class:`EwaBot` from the interaction."""
     bot = interaction.client
     if not isinstance(bot, EwaBot):  # pragma: no cover - defensive
         raise TypeError("interaction is not bound to an EwaBot")
@@ -289,7 +288,7 @@ class ReportFalsePositiveView(discord.ui.View):
     resolves it in one step (``03_telemetry.md`` §4.1).
     """
 
-    def __init__(self, *, bot: "EwaBot", guild_id: int, digest: str) -> None:
+    def __init__(self, *, bot: EwaBot, guild_id: int, digest: str) -> None:
         super().__init__(timeout=None)  # never expires; the log entry persists
         self.bot = bot
         self.guild_id = guild_id
@@ -356,7 +355,7 @@ class _OverridePageView(discord.ui.View):
     def __init__(
         self,
         *,
-        bot: "EwaBot",  # noqa: F821
+        bot: EwaBot,
         guild_id: int,
         hashes: set[str],
         page: int,
@@ -444,7 +443,7 @@ async def list_overrides(interaction: discord.Interaction) -> None:
 async def _resolve_media_digests(
     interaction: discord.Interaction,
     *,
-    bot: "EwaBot",  # noqa: F821
+    bot: EwaBot,
     hash_value: Optional[str] = None,
     url: Optional[str] = None,
     attachment: Optional[discord.Attachment] = None,
