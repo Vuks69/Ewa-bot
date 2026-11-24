@@ -70,7 +70,9 @@ class PermissionContext:
         return self.bot_rank() > target.top_role.position
 
     def has_bit(self, bit: Permissions) -> bool:
-        return bit in self.channel_permissions()
+        # A bitwise test, not ``bit in perms``: BaseFlags has no __contains__ and its
+        # __iter__ yields ``(name, bool)`` tuples, so ``bit in perms`` is always False.
+        return bool(bit.value & self.channel_permissions().value)
 
 
 class ActionPermissions:
