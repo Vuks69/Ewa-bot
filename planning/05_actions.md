@@ -88,14 +88,13 @@ run_actions(message, verdict):
   Manage Messages does **not** obey the role hierarchy (topics/permissions), so there is no
   hierarchy check — only the bit. (kick/ban/mute *do* require the bot to sit above the
   target, see §5.)
-- **mention** — send a **Discord embed** via `channel.send(embed=...)`. Keep the embed
-  factual (detection result and warning); it is **not**
-  a medical claim — `01_sources.md` §2. ⚠ **Do not** authoritatively assert the media
-  "would cause seizures"; surface the library's `.warnings` (e.g. `profile_coverage_partial`)
-  instead. Report a false positive via the `/report-fp` slash command — a Components-v2
-  button can't ride on an embed in the same request (see `04_architecture.md` §7). The
-  embed is built by `presentation.py`.
-- **dm** — `await author.send(...)`. No permission bit, but see §6.
+- **send_warning** — send a short **Discord embed** (header + footer only) via
+  `channel.send(embed=...)`. It is **not** a medical claim — `01_sources.md` §2.
+  ⚠ **Do not** authoritatively assert the media "would cause seizures". Report a
+  false positive via the `/report-fp` slash command — a Components-v2 button can't
+  ride on an embed in the same request (see `04_architecture.md` §7). The embed is
+  built by `presentation.py`.
+- **send_warning_private** — `await author.send(...)`. No permission bit, but see §6.
 - **mute/kick/ban** — `await member.timeout(...)` / `member.kick()` / `member.ban()`.
   Requires the bit *and* hierarchy (§3).
 
@@ -146,7 +145,7 @@ There is **no permission bit** for DMing a member, but Discord privacy settings 
 the DM anyway (e.g. "Direct Messages from all members" is off). An `author.send()` can
 fail with `Forbidden` even though the action is "permitted".
 
-`→ decision`: catch `Forbidden` on the DM and **skip it gracefully** (log), continuing
+`→ decision`: catch `Forbidden` on the send_warning_private and **skip it gracefully** (log), continuing
 with any remaining actions. Never let a failed send_warning_private fail delete/send_warning/mute/kick/ban.
 
 ---

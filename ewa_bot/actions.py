@@ -19,7 +19,6 @@ from __future__ import annotations
 import datetime as _dt
 import logging
 from dataclasses import dataclass
-from typing import Optional
 
 import discord
 
@@ -44,10 +43,6 @@ class ActionRunner:
         *,
         message: discord.Message,
         author: discord.Member,
-        source: str,
-        warnings: Optional[list[str]] = None,
-        reasons: Optional[list[str]] = None,
-        media_hash: str = "",
     ) -> list[str]:
         """Run enabled actions that pass their gate; return the ones that ran.
 
@@ -65,18 +60,14 @@ class ActionRunner:
 
         if self.actions.send_warning:
             reason = self.permissions.skip_reason("send_warning", author)
-            if not reason and await self._send_warning(
-                message, source, warnings, reasons, media_hash
-            ):
+            if not reason and await self._send_warning(message):
                 actions_run.append("send_warning")
             elif reason:
                 logger.info("action skipped (send_warning): %s", reason)
 
         if self.actions.send_warning_private:
             reason = self.permissions.skip_reason("send_warning_private", author)
-            if not reason and await self._send_warning_private(
-                author, source, warnings, reasons
-            ):
+            if not reason and await self._send_warning_private(author):
                 actions_run.append("send_warning_private")
             elif reason:
                 logger.info("action skipped (send_warning_private): %s", reason)
@@ -119,51 +110,28 @@ class ActionRunner:
             return True
         return False
 
-    async def _send_warning(
-        self,
-        message: discord.Message,
-        source: str,
-        warnings: Optional[list[str]],
-        reasons: Optional[list[str]],
-        media_hash: str = "",
-    ) -> bool:
-        # The mention embed carries the factual verdict only, never an authoritative
-        # medical claim. Interactive report-fp stays reachable via the `/report-fp` slash
-        # command (``02_config.md`` §6), not a button component.
-        embed = presentation.trigger_embed(
-            warnings=warnings,
-            reasons=reasons,
-            actions_run=self.actions.enabled(),
-            source=source,
-        )
+    async def _send_warning(self, message: discord.Message) -> bool:
+        # Header + footer only — no body, no medical claim. Interactive report-fp stays
+        # reachable via the `/report-fp` slash command, not a button component.
+        embed = presentation.trigger_embed()
         try:
             await message.channel.send(embed=embed)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("mention failed: %s", exc)
+            logger.warning("send_warning failed: %s", exc)
         else:
             return True
         return False
 
-    async def _send_warning_private(
-        self,
-        author: discord.Member,
-        source: str,
-        warnings: Optional[list[str]],
-        reasons: Optional[list[str]],
-    ) -> bool:
+    async def _send_warning_private(self, author: discord.Member) -> bool:
         try:
-            await author.send(
-                presentation.trigger_embed(
-                    warnings=warnings,
-                    reasons=reasons,
-                    actions_run=self.actions.enabled(),
-                    source=source,
-                )
-            )
+            await author.send(presentation.trigger_embed())
         except discord.Forbidden:
-            logger.debug("DM to %s blocked by privacy settings; skipping", author.id)
+            logger.debug(
+                "send_warning_private to %s blocked by privacy settings; skipping",
+                author.id,
+            )
         except Exception as exc:  # noqa: BLE001
-            logger.warning("dm failed: %s", exc)
+            logger.warning("send_warning_private failed: %s", exc)
         else:
             return True
         return False

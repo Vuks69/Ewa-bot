@@ -1,6 +1,6 @@
 """Presentation: Discord embeds for the bot's messages.
 
-Every embed the bot sends — the mention action embed, the ``/ping`` command reply, and the
+Every embed the bot sends — the send_warning action embed, the ``/ping`` command reply, and the
 log-channel post — carries only *factual detection output*: the verdict, the library's
 ``.warnings``, and which actions ran. None of them asserts an authoritative medical claim
 (``01_sources.md`` §2, ``05_actions.md`` §4).
@@ -18,30 +18,14 @@ import discord
 logger = logging.getLogger(__name__)
 
 
-def trigger_embed(
-    *,
-    warnings: Optional[list[str]] = None,
-    reasons: Optional[list[str]] = None,
-    actions_run: list[str],
-    source: str = "",
-) -> discord.Embed:
-    """Embed posted on the mention action. Factual verdict + warnings, not a medical claim."""
-    warnings = warnings or []
-    embed = discord.Embed(
-        title="\u26a0\ufe0f Media flagged for triggering patterns",
-        description=(
-            "This media was flagged by the detection scan "
-            + f"({', '.join(actions_run)})." if actions_run else "This media was flagged by the detection scan."
-        ),
+def trigger_embed() -> discord.Embed:
+    """Embed posted on the send-warning action: header + footer only, not a medical claim."""
+    return discord.Embed(
+        title="\u26a0\ufe0f Media flagged as a potential photosensitive epilepsy trigger",
         color=0xB00020,
+    ).set_footer(
+        text="If you believe the flag is wrong, please ask server staff to override it."
     )
-    embed.set_footer(text="Safety aid, not a medical device")
-    embed.add_field(name="Source", value=_truncate(source) or "unknown", inline=True)
-    if reasons:
-        embed.add_field(name="Why", value=_truncate("; ".join(reasons)), inline=False)
-    if warnings:
-        embed.add_field(name="Scan notes", value=_truncate(", ".join(sorted(set(warnings)))), inline=False)
-    return embed
 
 
 def ping_embed(*, latency: float) -> discord.Embed:

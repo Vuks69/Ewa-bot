@@ -204,9 +204,6 @@ class EwaBot(commands.Bot):
             guild_me=message.guild.me,
             guild=message.guild,
         )
-        warnings = self._warnings(verdict.result)
-        reasons = self._reasons(verdict.result)
-        digest = verdict.digest
 
         runner = actions_module.ActionRunner(
             permissions=ActionPermissions(ctx),
@@ -215,10 +212,6 @@ class EwaBot(commands.Bot):
         return await runner.run(
             message=message,
             author=message.author,
-            source=verdict.item.source(),
-            warnings=warnings,
-            reasons=reasons,
-            media_hash=digest,
         )
 
     # --- telemetry -------------------------------------------------------
