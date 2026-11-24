@@ -45,10 +45,12 @@ Full context: `planning/00_init.md`. Authoritative decisions: `04_architecture.m
 - **`MESSAGE_CONTENT` is used *only* for scanning, never for command parsing.** A bot that
   parses prefixes from message content will not be verified (Discord privileged-intent
   policy — see `01_sources.md` §4). Slash commands arrive via interactions.
-- **Bot output is embeds, never plain text.** Every message the bot sends (ping, log post,
-  report-fp confirmation) is a Discord embed carrying the factual verdict + library
-  `.warnings` + actions run. Interactive parts use **Components v2**
-  (`discord.ui.LayoutView`). Built in `ewa_bot/presentation.py`.
+- **Embeds for what users read; plain text is fine for acks.** Embeds carry the factual
+  verdict + library `.warnings` + actions run for the responses users will actually look
+  at — the mention action, the log-channel post, and non-ephemeral confirmations.
+  Transient ephemeral acks ("Guild enabled", "Could not find that message") may be plain
+  text. Interactive pieces use **Components v2** (`discord.ui.LayoutView`). Built in
+  `ewa_bot/presentation.py`.
 - Embeds convey **factual detection output only — never an authoritative medical claim**.
 - **Enable `MESSAGE_CONTENT` in two places** — toggled in the Developer Portal *and* passed
   in-code (no env var), or the gateway rejects the connection with `DisallowedIntents` (4014).

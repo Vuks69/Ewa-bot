@@ -175,10 +175,11 @@ tuned.
 
 ## 7. Responses & logging — embeds + Components v2
 
-`→ decision`: every message the bot sends to a channel — the **mention** action, the
-**log-channel** post (`05_actions.md`), and the **report-fp** confirmation (`03_telemetry.md`
-§4) — is a Discord **embed**, never a plain text line. The embed carries the detection
-verdict, the library's `.warnings` (e.g. `profile_coverage_partial`), and what action ran.
+`→ decision`: embeds for the responses users will actually read — the **mention** action,
+the **log-channel** post (`05_actions.md`), and non-ephemeral confirmations (`03_telemetry.md`
+§4) — carrying the detection verdict, the library's `.warnings` (e.g. `profile_coverage_partial`),
+and what action ran. Transient ephemeral acks ("Guild enabled", "Could not find that message")
+may be plain text.
 
 Interactive report-fp is a **slash command** rather than a button on the trigger embed: a
 Components-v2 button can't ride on an embed in the same request (`03_telemetry.md`).
