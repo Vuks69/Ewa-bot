@@ -61,15 +61,11 @@ def log_embed(
     direct uploads have no URL to link, so just the filename is shown, and the file is
     attached spoilered by ``bot._post_log``.
     """
-    media_label = _truncate(media)
-    media_line = (
-        f"Media: [{media_label}]({media_url})" if media_url else f"Media: {media_label}"
-    )
     description = "\n".join(
         (
             f"Channel: {channel_name}",
             f"Author: <@{author_id}>",
-            media_line,
+            f"Media: [source]({media_url})" if media_url else f"Media: {_truncate(media)}",
             f"Actions taken: {', '.join(actions_run) or 'none'}",
         )
     )
