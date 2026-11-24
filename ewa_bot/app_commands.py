@@ -325,8 +325,15 @@ class ReportFalsePositiveView(discord.ui.View):
                 }
             )
 
-        await interaction.response.send_message(
-            f"Marked this media as a false positive. "
+        # Disable the button so a successful report can't be repeated, then re-edit the
+        # log message to persist the disabled state. `edit_message` is the response and
+        # edits the message the button was on; the ack is a separate ephemeral follow-up.
+        for item in self.children:
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
+        await interaction.response.edit_message(view=self)
+        await interaction.followup.send(
+            f"Marked as a false positive. "
             f"This guild now has {len(config.override)} override(s).",
             ephemeral=True,
         )
