@@ -8,7 +8,7 @@ Pipeline (``04_architecture.md`` §3, ``03_telemetry.md`` §2):
 
     1. cheap short-circuits (bots/webhooks, disabled, bypass)
     2. collect media (uploads + pasted URLs)
-    3. hash-first: whitelist → global trigger → detect
+    3. hash-first: override → global trigger → detect
     4. run permission-gated actions on any triggering verdict
     5. log the trigger to telemetry when enabled
 """
@@ -63,10 +63,10 @@ class EwaBot(commands.Bot):
 
     async def on_ready(self) -> None:
         logger.info("Ready as %s (%d guilds)", self.user, len(self.guilds))
-        # Mirror per-guild whitelists from config into the cache for O(1) lookups.
+        # Mirror per-guild overrides from config into the cache for O(1) lookups.
         for guild in self.guilds:
             config = self._config.load(guild.id)
-            self._cache.load_whitelist(guild.id, config.whitelist)
+            self._cache.load_overrides(guild.id, config.override)
         # Slash commands only — register on each guild (global sync needs an application id).
         await self._register_commands()
 
@@ -81,7 +81,7 @@ class EwaBot(commands.Bot):
 
     def save_config(self, guild_id: int, config: GuildConfig) -> None:
         self._config.save(guild_id, config)
-        self._cache.load_whitelist(guild_id, config.whitelist)
+        self._cache.load_overrides(guild_id, config.override)
 
     async def on_close(self) -> None:
         if self._http is not None:
@@ -175,9 +175,9 @@ class EwaBot(commands.Bot):
         digest = media_hash(item.data)
         verdict.digest = digest
 
-        # 3a. Per-guild whitelist wins over the global trigger cache.
-        if digest in config.whitelist:
-            verdict.skipped_whitelist = True
+        # 3a. Per-guild override wins over the global trigger cache.
+        if digest in config.override:
+            verdict.skipped_override = True
             return verdict
 
         # 3b. Bot-global known trigger — trust the prior, run actions, skip detect.
@@ -236,7 +236,7 @@ class EwaBot(commands.Bot):
             "quick": self._policy.quick,
             "warnings": self._warnings(verdict.result),
             "matched_cache": verdict.matched_cache,
-            "skipped_whitelist": verdict.skipped_whitelist,
+            "skipped_override": verdict.skipped_override,
         }
         self._telemetry.log_trigger(payload)
 

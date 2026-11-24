@@ -256,7 +256,7 @@ async def status(interaction: discord.Interaction) -> None:
         f"Admin role: {'none' if config.admin_role_id is None else f'<@{config.admin_role_id}>'}",
         f"Actions: {', '.join(flags.enabled()) or 'none'}",
         f"Bypass roles: {len(config.bypass_roles)}",
-        f"Whitelisted hashes: {len(config.whitelist)}",
+        f"Overrides: {len(config.override)}",
     ]
     embed = discord.Embed(title="Ewa Bot configuration", description="\n".join(fields), color=0x2ECC71)
     await interaction.response.send_message(embed=embed, ephemeral=True)

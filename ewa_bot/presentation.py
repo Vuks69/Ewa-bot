@@ -41,7 +41,7 @@ def ping_embed(*, latency: float) -> discord.Embed:
 
 
 _LOG_FOOTER = (
-    "If you believe the media should not have been flagged, please whitelist it and "
+    "If you believe the media should not have been flagged, please override it and "
     "alert the bot developer."
 )
 

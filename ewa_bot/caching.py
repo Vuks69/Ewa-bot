@@ -2,15 +2,15 @@
 
 Two independent indexes:
 
-* **Per-guild whitelist** — hashes a guild has confirmed safe (false positives).
+* **Per-guild override** — hashes a guild has confirmed safe (false positives).
   Stored in the per-guild config file; mirrored here for O(1) lookups. A
-  whitelist in one guild does *not* affect another guild.
+  an override in one guild does *not* affect another guild.
 * **Bot-global known-triggering set** — hashes confirmed triggering everywhere.
   Loaded from and persisted to ``data/media/known_triggering.json`` (a JSON
   array of lowercase hex digests). Shared across all instances, so it lives on
   the mounted volume, not just in memory.
 
-The whitelist overrides the global trigger cache: a guild can exempt a hash for
+Overrides win over the global trigger cache: a guild can exempt a hash for
 itself, but cannot override another guild's or the host's global decision.
 """
 
@@ -45,12 +45,12 @@ def normalize_hashes(iterable: Iterable[object]) -> set[str]:
 
 
 class Cache:
-    """Hash cache: per-guild whitelist (in memory) + bot-global trigger index."""
+    """Hash cache: per-guild override (in memory) + bot-global trigger index."""
 
     def __init__(self, data_dir: os.PathLike[str] | str) -> None:
         self._data_dir = Path(data_dir)
         self._known_triggering: set[str] = self._load_known_triggering()
-        self._whitelisted: dict[int, set[str]] = {}
+        self._overrides: dict[int, set[str]] = {}
 
     # ---- bot-global known-triggering index ----
 
@@ -88,23 +88,23 @@ class Cache:
             return True
         return False
 
-    # ---- per-guild whitelist (in memory; mirrored from config) ----
+    # ---- per-guild override (in memory; mirrored from config) ----
 
-    def load_whitelist(self, guild_id: int, hashes: Iterable[object]) -> None:
-        self._whitelisted[guild_id] = normalize_hashes(hashes)
+    def load_overrides(self, guild_id: int, hashes: Iterable[object]) -> None:
+        self._overrides[guild_id] = normalize_hashes(hashes)
 
-    def is_whitelisted(self, guild_id: int, digest: str) -> bool:
-        return digest in self._whitelisted.get(guild_id, ())
+    def is_overridden(self, guild_id: int, digest: str) -> bool:
+        return digest in self._overrides.get(guild_id, ())
 
-    def add_whitelisted(self, guild_id: int, digest: str) -> None:
-        self._whitelisted.setdefault(guild_id, set()).add(digest)
+    def add_override(self, guild_id: int, digest: str) -> None:
+        self._overrides.setdefault(guild_id, set()).add(digest)
 
-    def remove_whitelisted(self, guild_id: int, digest: str) -> None:
-        self._whitelisted.get(guild_id, set()).discard(digest)
+    def remove_override(self, guild_id: int, digest: str) -> None:
+        self._overrides.get(guild_id, set()).discard(digest)
 
-    def reset_whitelist(self, guild_id: int) -> None:
-        self._whitelisted.pop(guild_id, None)
+    def reset_overrides(self, guild_id: int) -> None:
+        self._overrides.pop(guild_id, None)
 
     @property
-    def whitelisted(self) -> dict[int, set[str]]:  # pragma: no cover - inspection aid
-        return self._whitelisted
+    def overrides(self) -> dict[int, set[str]]:  # pragma: no cover - inspection aid
+        return self._overrides

@@ -60,7 +60,7 @@ class MediaVerdict:
     item: MediaItem
     triggering: bool = False
     matched_cache: bool = False  # bot-global known-triggering index
-    skipped_whitelist: bool = False  # per-guild whitelist override
+    skipped_override: bool = False  # per-guild override
     result: Optional[AnalysisResult] = None
     error: Optional[str] = None
     digest: str = ""  # blake2b-512 of the raw bytes, for logging/telemetry

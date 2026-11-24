@@ -13,7 +13,7 @@ JSON schema (version 1):
       "admin_role_id": null,
       "bypass_roles": [111111111111111111],
       "log_channel_id": 333333333333333333,
-      "whitelist": ["<hex>", "..."],
+      "override": ["<hex>", "..."],
       "actions": {"delete": true, "send_warning": false, "send_warning_private": false, "mute": false,
                   "kick": false, "ban": false}
     }
@@ -80,7 +80,7 @@ class GuildConfig:
     log_channel_id: Optional[int] = None
     admin_role_id: Optional[int] = None
     bypass_roles: set[int] = field(default_factory=set)
-    whitelist: set[str] = field(default_factory=set)
+    override: set[str] = field(default_factory=set)
     actions: ActionFlags = field(default_factory=ActionFlags)
 
     def to_dict(self) -> dict[str, Any]:
@@ -90,7 +90,7 @@ class GuildConfig:
             "admin_role_id": self.admin_role_id,
             "bypass_roles": sorted(self.bypass_roles),
             "log_channel_id": self.log_channel_id,
-            "whitelist": sorted(self.whitelist),
+            "override": sorted(self.override),
             "actions": asdict(self.actions),
         }
         return data
@@ -111,7 +111,7 @@ class GuildConfig:
             log_channel_id=_as_id(data.get("log_channel_id")),
             admin_role_id=_as_id(data.get("admin_role_id")),
             bypass_roles={i for i in _as_ids(data.get("bypass_roles"))},
-            whitelist={h.strip().lower() for h in data.get("whitelist", []) if h},
+            override={h.strip().lower() for h in data.get("override", []) if h},
             actions=actions,
         )
 
