@@ -399,8 +399,8 @@ Decision-relevant points:
   be added on top, but keep the on-disk format as the single source of truth.
 - `→ decision` (media hashing) — cheap and worth it. Compute a fast hash (e.g. sha1 of
   the raw attachment bytes) as a first layer: if the hash matches a per-guild
-  whitelist or a prior triggering entry, skip the full detect; otherwise run detect.
-  This also implements per-guild false-positive whitelisting. Confirm the cost/benefit
+  override or a prior triggering entry, skip the full detect; otherwise run detect.
+  This also implements per-guild false-positive overrides. Confirm the cost/benefit
   empirically — hashing is fast, but the real question is whether detect is slow
   enough that the cache hit matters (measure, then decide the cache window).
 - Telemetry env flag `TELEMETRY_ENABLED` default false (from the plan). If enabled:

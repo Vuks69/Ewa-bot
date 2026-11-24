@@ -39,6 +39,11 @@ ACTION_NAMES: tuple[str, ...] = (
     "ban",
 )
 
+# Overrides (`03_telemetry.md` §4.1): how many per page in ``list-overrides``, and how
+# wide a window of page numbers the page-select may offer (Discord caps selects at 100).
+OVERRIDE_PAGE_SIZE = 10
+_MAX_PAGE_OPTIONS = 25
+
 
 def _bot(interaction: discord.Interaction) -> "EwaBot":  # type: ignore[name-defined]  # noqa: F821
     """Resolve the running :class:`EwaBot` from the interaction (lazy import)."""
@@ -273,22 +278,18 @@ async def ping(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(embed=embed)
 
 
-@ac.command(name="report-fp", description="Flag media in the target message as a false positive (logged for review).")
+@ac.command(
+    name="report-fp",
+    description="Report media in this message as a false positive (adds it to this guild's overrides).",
+)
 async def report_fp(
     interaction: discord.Interaction,
     message_id: Optional[int] = None,
 ) -> None:
     from . import media as media_module
 
-    # Telemetry-gated: the false-positive log only exists when telemetry is enabled.
-    if not _bot(interaction)._telemetry.enabled:
-        await interaction.response.send_message(
-            "False-positive reporting requires telemetry (`TELEMETRY_ENABLED`).", ephemeral=True
-        )
-        return
-
     bot = _bot(interaction)
-    # Any member may report (it only adds to a log).
+    # Any member may report — it adds the media to this guild's overrides (a config op).
     if interaction.guild is None:
         await interaction.response.send_message("Run this in a guild.", ephemeral=True)
         return
@@ -306,20 +307,31 @@ async def report_fp(
         await interaction.response.send_message("No media found in that message to report.", ephemeral=True)
         return
 
+    # Persist each item's hash as a per-guild override (`03_telemetry.md` §4.1).
+    config = bot.config_for(interaction.guild.id)
     for item in items:
-        bot._telemetry.log_false_positive(
-            {
-                "ts": _now_iso(),
-                "guild_id": interaction.guild.id,
-                "reporter_id": interaction.user.id,
-                "channel_id": interaction.channel_id,
-                "media_hash": media_hash(item.data),
-                "source": item.source(),
-            }
-        )
+        config.override.add(media_hash(item.data))
+    bot.save_config(interaction.guild.id, config)
+
+    # Append to the false-positive telemetry log when telemetry is enabled (optional).
+    if bot._telemetry.enabled:
+        for item in items:
+            bot._telemetry.log_false_positive(
+                {
+                    "ts": _now_iso(),
+                    "guild_id": interaction.guild.id,
+                    "reporter_id": interaction.user.id,
+                    "channel_id": interaction.channel_id,
+                    "media_hash": media_hash(item.data),
+                    "source": item.source(),
+                }
+            )
+        note = " (logged for review)"
+    else:
+        note = ""
 
     await interaction.response.send_message(
-        f"Reported {len(items)} media as a false positive for review.", ephemeral=True
+        f"Added {len(items)} media item(s) to this guild's overrides.{note}", ephemeral=True
     )
 
 
@@ -327,8 +339,202 @@ def _now_iso() -> str:
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-# --- registration ----------------------------------------------------------
+# --- overrides -----------------------------------------------------------
 
+
+class _OverridePageView(discord.ui.View):
+    """Paginated view of one guild's overrides (used by ``list-overrides``).
+
+    Two navigation buttons (previous/next) plus a page-number select. Every navigation
+    rebuilds the view for the new page and edits the message in place.
+    """
+
+    def __init__(
+        self,
+        *,
+        bot: "EwaBot",  # noqa: F821
+        guild_id: int,
+        hashes: set[str],
+        page: int,
+    ) -> None:
+        super().__init__(timeout=180)
+        self.bot = bot
+        self.guild_id = guild_id
+        self.hashes = sorted(hashes)
+        self.total_pages = max(1, (len(self.hashes) + OVERRIDE_PAGE_SIZE - 1) // OVERRIDE_PAGE_SIZE)
+        self.page = max(1, min(page, self.total_pages))
+
+        self.prev = discord.ui.Button(emoji="\u25c0", label="Previous", style=discord.ButtonStyle.primary)
+        self.prev.custom_id = "ov_prev"
+        self.prev.callback = self._on_button
+        self.add_item(self.prev)
+
+        self.next = discord.ui.Button(emoji="\u25b2", label="Next", style=discord.ButtonStyle.primary)
+        self.next.custom_id = "ov_next"
+        self.next.callback = self._on_button
+        self.add_item(self.next)
+
+        self.select = discord.ui.Select(placeholder="Go to a page", options=self._page_options())
+        self.select.callback = self._on_select
+        self.add_item(self.select)
+
+    def _slice(self) -> list[str]:
+        start = (self.page - 1) * OVERRIDE_PAGE_SIZE
+        return self.hashes[start : start + OVERRIDE_PAGE_SIZE]
+
+    def _page_options(self) -> list[discord.SelectOption]:
+        # A centered window of page numbers, always exposing the first and last pages.
+        lo = max(1, self.page - _MAX_PAGE_OPTIONS)
+        hi = min(self.total_pages, self.page + _MAX_PAGE_OPTIONS)
+        options: list[discord.SelectOption] = [
+            discord.SelectOption(label=str(p), value=str(p)) for p in range(lo, hi + 1)
+        ]
+        if 1 < lo:
+            options.insert(0, discord.SelectOption(label="1", value="1"))
+        if self.total_pages > hi:
+            options.append(discord.SelectOption(label=str(self.total_pages), value=str(self.total_pages)))
+        for option in options:
+            if option.value == str(self.page):
+                option.default = True
+        return options
+
+    def _embed(self) -> discord.Embed:
+        page = self._slice()
+        body = "\n".join(f"• {h}" for h in page) if page else "_None — this guild has no overrides._"
+        return discord.Embed(
+            title="Overrides",
+            description=f"```txt\n{body}\n```",
+            color=0x9B59B6,
+        ).set_footer(text=f"Page {self.page} / {self.total_pages} — {len(self.hashes)} override(s)")
+
+    async def _change(self, interaction: discord.Interaction, page: int) -> None:
+        page = max(1, min(page, self.total_pages))
+        view = _OverridePageView(bot=self.bot, guild_id=self.guild_id, hashes=self.hashes, page=page)
+        await interaction.response.edit_message(embed=view._embed(), view=view)
+
+    async def _on_button(self, interaction: discord.Interaction) -> None:
+        step = -1 if interaction.data.get("custom_id") == "ov_prev" else 1
+        await self._change(interaction, self.page + step)
+
+    async def _on_select(self, interaction: discord.Interaction) -> None:
+        await self._change(interaction, int(interaction.data["value"]))
+
+
+@ac.command(name="list-overrides", description="List this guild's overridden hashes (paginated).")
+async def list_overrides(interaction: discord.Interaction) -> None:
+    if _authorized(interaction) is not True:
+        await interaction.response.send_message(
+            "You are not authorized to manage overrides for this guild.", ephemeral=True
+        )
+        return
+    bot = _bot(interaction)
+    guild_id = interaction.guild.id
+    hashes = bot.config_for(guild_id).override
+    if not hashes:
+        await interaction.response.send_message("This guild has no overrides.", ephemeral=True)
+        return
+    view = _OverridePageView(bot=bot, guild_id=guild_id, hashes=hashes, page=1)
+    await interaction.response.send_message(embed=view._embed(), view=view, ephemeral=True)
+
+
+@ac.command(
+    name="check-override",
+    description="Check whether a hash (or this message's media) is overridden.",
+)
+async def check_override(
+    interaction: discord.Interaction,
+    media_or_hash: Optional[str] = None,
+) -> None:
+    from . import media as media_module
+
+    # Permissive: it only reads config (``03_telemetry.md`` §4.1).
+    bot = _bot(interaction)
+    if interaction.guild is None:
+        await interaction.response.send_message("Run this in a guild.", ephemeral=True)
+        return
+
+    overrides = bot.config_for(interaction.guild.id).override
+
+    if media_or_hash:
+        digest = media_hash(media_or_hash.strip().lower())
+        verdict = "overridden" if digest in overrides else "not overridden"
+        await interaction.response.send_message(
+            f"Hash `{digest}` — {verdict} for this guild.", ephemeral=True
+        )
+        return
+
+    items = await media_module.collect_media(interaction.message, http=bot._http)
+    if not items:
+        await interaction.response.send_message("No media found in that message to check.", ephemeral=True)
+        return
+    lines = []
+    for item in items:
+        digest = media_hash(item.data)
+        verdict = "overridden" if digest in overrides else "not overridden"
+        lines.append(f"`{digest}` — {verdict} ({item.source()})")
+    await interaction.response.send_message("\n".join(lines), ephemeral=True)
+
+
+@ac.command(
+    name="remove-override",
+    description="Remove an override by hash, or by the media in this message.",
+)
+async def remove_override(
+    interaction: discord.Interaction,
+    media_or_hash: Optional[str] = None,
+) -> None:
+    from . import media as media_module
+
+    if _authorized(interaction) is not True:
+        await interaction.response.send_message(
+            "You are not authorized to manage overrides for this guild.", ephemeral=True
+        )
+        return
+    bot = _bot(interaction)
+    if interaction.guild is None:
+        await interaction.response.send_message("Run this in a guild.", ephemeral=True)
+        return
+    guild_id = interaction.guild.id
+    config = bot.config_for(guild_id)
+    removed = 0
+
+    if media_or_hash:
+        digest = media_hash(media_or_hash.strip().lower())
+        if digest in config.override:
+            config.override.discard(digest)
+            bot._cache.remove_override(guild_id, digest)
+            bot.save_config(guild_id, config)
+            removed = 1
+        message = (
+            f"Removed `{digest}` from this guild's overrides."
+            if removed
+            else f"Hash `{digest}` is not in this guild's overrides."
+        )
+        await interaction.response.send_message(message, ephemeral=True)
+        return
+
+    items = await media_module.collect_media(interaction.message, http=bot._http)
+    if not items:
+        await interaction.response.send_message("No media found in that message to remove.", ephemeral=True)
+        return
+    for item in items:
+        digest = media_hash(item.data)
+        if digest in config.override:
+            config.override.discard(digest)
+            bot._cache.remove_override(guild_id, digest)
+            removed += 1
+    if removed:
+        bot.save_config(guild_id, config)
+        await interaction.response.send_message(
+            f"Removed {removed} override(s) from this guild's overrides.", ephemeral=True
+        )
+    else:
+        await interaction.response.send_message(
+            "None of that message's media are in this guild's overrides.", ephemeral=True
+        )
+
+
+# --- registration ----------------------------------------------------------
 
 def commands() -> list[ac.Command]:
     """The slash commands, in registration order, for the bot to register on its tree."""
@@ -344,4 +550,7 @@ def commands() -> list[ac.Command]:
         status,
         ping,
         report_fp,
+        list_overrides,
+        check_override,
+        remove_override,
     ]

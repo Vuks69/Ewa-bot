@@ -9,7 +9,7 @@ decisions in `00_init.md` and `01_sources.md`. Verified as of: 2026-11-22.
 
 - **Media hashing — worth it.** Compute a fast hash of the attachment bytes as a first
   layer, *before* the full detect. A hash hit skips detect. It also implements
-  per-guild false-positive whitelisting. (`00_init.md` "Media hashing")
+  per-guild false-positive overrides. (`00_init.md` "Media hashing")
 - **Telemetry — opt-in, off by default.** Env flag `TELEMETRY_ENABLED`, default `false`.
   (`00_init.md` "Telemetry")
 - **Storage — mounted volume.** Config JSON is the config store (`02_config.md`);
@@ -38,7 +38,7 @@ the *full* scan (even slower), so the save is larger still.
 ```
 bytes = fetch(media)                 # attach bytes or downloaded URL bytes
 digest = hash(bytes)                 # blake2b-512, stdlib
-if digest in whitelist[guild]:       # per-guild false positive -> skip (guild override)
+if digest in override[guild]:       # per-guild false positive -> skip (guild override)
     return
 if digest in global_triggers:        # bot-global known-bad -> trust prior, run actions, log
     run_actions(message, prior=True); return
@@ -74,7 +74,7 @@ def media_hash(data: bytes) -> str:
 ```
 
 - Store the digest as a lowercase hex string in config/telemetry files.
-- Consistent format everywhere (whitelist, triggering cache, telemetry) so a stored
+- Consistent format everywhere (override, triggering cache, telemetry) so a stored
   hash can be matched across subsystems.
 
 ---
@@ -87,26 +87,26 @@ Two related but distinct mechanisms:
 
 Hashes of **known-triggering media are bot-global**, not per-guild, and stored in a
 **separate file** — `data/media/known_triggering.json` (a JSON array of lowercase hex
-digests). Separate from the per-guild whitelist (§4 item 1) and from the telemetry logs (§5).
+digests). Separate from the per-guild override (§4 item 1) and from the telemetry logs (§5).
 
 `→ decision`: a confirmed-triggering file is triggering everywhere, so a global cache
 avoids re-detecting the same spam GIF/video in every guild (the dominant use case) and
-keeps moderation consistent across the deployment. The per-guild whitelist stays
+keeps moderation consistent across the deployment. The per-guild override stays
 per-guild: a false positive is context-dependent and should not silence detection in
 guilds that have not opted out.
 
-**Lookup order — guild whitelist overrides the global trigger cache:**
+**Lookup order — guild overrides win over the global trigger cache:**
 
 ```
-if digest in whitelist[guild]:    # guild said safe for THIS guild -> skip
+if digest in override[guild]:    # guild said safe for THIS guild -> skip
 if digest in global_triggers:     # bot said bad everywhere -> act
 # else: detect
 ```
 
 A guild owner can exempt a specific hash in their own guild (guild-safe), but a guild
-cannot override another guild's whitelist — only the host edits the global file.
-*(Assumption to confirm: guild whitelist wins over the global trigger cache. If confirmed
-triggering media must be acted on everywhere regardless of any whitelist, flip the order
+cannot override another guild's overrides — only the host edits the global file.
+*(Assumption to confirm: guild override wins over the global trigger cache. If confirmed
+triggering media must be acted on everywhere regardless of any override, flip the order
 so the global trigger check comes first.)*
 
 **Persistence & scale:** load the global file into memory at startup; append new hashes
@@ -114,23 +114,23 @@ as they are confirmed. If more than one container runs the bot, the global cache
 shared store (all instances read/write the mounted file, or a small shared DB) — an
 in-memory copy does not spread across instances.
 
-1. **Per-guild whitelist (persistent).** A hash that has been confirmed safe. Members with
+1. **Per-guild override (persistent).** A hash that has been confirmed safe. Members with
    configure permissions can add/remove hashes; the "report false positive" command adds
-   them. A whitelisted hash **skips detect** for that guild.
+   them. A hash on the override list **skips detect** for that guild.
 2. **Report false positive (telemetry).** When `TELEMETRY_ENABLED`, a command lets a user
    flag media the bot flagged as a false positive. The hash + metadata is appended to a
    false-positive log for the hoster to analyze; an admin can then promote it to the
-   whitelist. Report-fp is a slash command (no `MESSAGE_CONTENT` needed) — there is no
+   an override. Report-fp is a slash command (no `MESSAGE_CONTENT` needed) — there is no
    report-fp button on the trigger embed (a Components-v2 button can't ride on an embed
    in the same request — see `04_architecture.md` §7).
 
-`→ decision`: the whitelist is **per-guild only** (a false positive in one guild does not
-whitelist it elsewhere). Store per-guild whitelists in the config file's `actions`/a
-`whitelist` block or a small `data/config/<guild_id>.whitelist` sidecar.
+`→ decision`: the override is **per-guild only** (a false positive in one guild does not
+override it elsewhere). Store per-guild overrides in the config file's `actions`/a
+`override` block or a small `override` field in the per-guild config file.
 
 `→ decision`: **who can report?** Keep it permissive but bounded — any member may
 `report-fp` (it only adds data to a log), but only a configure-permission holder can
-promote it to a whitelist or remove one. This matches the config gate in
+promote it to an override or remove one. This matches the config gate in
 `02_config.md` §3.
 
 ---

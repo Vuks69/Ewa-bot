@@ -41,7 +41,7 @@ ewa_bot/
   scan.py            # thin wrapper: analyze_file(path, AnalysisOptions(quick=True))
   actions.py         # delete/send_warning/send_warning_private/mute/kick/ban, each permission-gated
   presentation.py    # Discord embeds + Components-v2 (LayoutView) builders
-  caching.py         # in-memory hash cache (whitelist + triggering); hash()
+  caching.py         # in-memory hash cache (override + triggering); hash()
   telemetry.py      # trigger log, false-positive log (only if TELEMETRY_ENABLED)
   logging_config.py  # discord.py uses stdlib logging — configure here
 ```
@@ -89,7 +89,7 @@ Config is stored as one JSON file per guild at `data/config/<guild_id>.json`
 
 ## Data & persistence
 
-- `data/config/<guild_id>.json` — per-guild config + per-guild whitelist.
+- `data/config/<guild_id>.json` — per-guild config + overrides.
 - `data/media/known_triggering.json` — bot-global cache of known-triggering
   media hashes (array of lowercase hex).
 - `data/telemetry/triggers.jsonl` — append-only trigger log (if enabled).

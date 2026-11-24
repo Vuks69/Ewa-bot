@@ -93,7 +93,7 @@ Short-circuit early to keep latency low:
 - **Per-guild JSON config** — no database. Load/save + settings dataclass in `ewa_bot/config.py`.
 - **Media hashing**: blake2b-512 as first layer; known-triggering hashes are **bot-global, not
   per-guild**, in a **separate file** `data/media/known_triggering.json` (JSON array of
-  lowercase hex). Per-guild **whitelist overrides** the global triggering cache.
+  lowercase hex). Per-guild **overrides win over** the global triggering cache.
 - **Telemetry** is **off by default** (`TELEMETRY_ENABLED=false`), read once before the event
   loop — not runtime-toggleable. Append-only JSONL, **hash-first** (CDN URLs 404).
 - `ewa_bot/main.py` loads env early (telemetry) and configures logging.

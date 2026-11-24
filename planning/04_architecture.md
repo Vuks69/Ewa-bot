@@ -57,7 +57,7 @@ ewa_bot/
   scan.py            # thin wrapper: analyze_file(path, AnalysisOptions(quick=True))
   actions.py         # delete/send_warning/send_warning_private/mute/kick/ban, each permission-gated
   presentation.py    # Discord embeds for the send-warning/log/reply messages
-  caching.py         # in-memory hash cache (whitelist + triggering); hash()
+  caching.py         # in-memory hash cache (override + triggering); hash()
   telemetry.py       # trigger log, false-positive log (only if TELEMETRY_ENABLED)
   logging_config.py  # discord.py uses stdlib logging — configure here
 ```
@@ -87,7 +87,7 @@ on_message(message):
 ```
   bytes = await fetch(media)                      # attach bytes or sniffed URL
   digest = hash(bytes)                            # 03_telemetry.md §3
-  if digest in whitelist[guild]: return SKIP      # known false positive
+  if digest in override[guild]: return SKIP      # known false positive
   if digest in triggering_cache[guild]:
       return RECALL_PRIOR                         # trust prior, still run actions
   result = analyze_file(temp, quick=True)         # 01_sources.md §2

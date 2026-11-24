@@ -41,7 +41,7 @@ Who can configure the bot?
 
 ## Media hashing
 Is it worth hashing media? This would allow for checking the hash first, before running the full detection if miss. Time of Hash > Detect vs Detect?
-Also would allow server administration to flag media as false-positives (per-guild only) thus whitelisting the media on future detections.
+Also would allow server administration to flag media as false-positives (per-guild only) thus overriding the media on future detections.
 
 ## Telemetry
 Startup env TELEMETRY_ENABLED, default false.

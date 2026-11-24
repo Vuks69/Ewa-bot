@@ -186,6 +186,10 @@ Recommended commands (all gated by `can_configure`, unless noted):
 - `ewa admin-role <role|null>` — set/clear the configurable admin role (validate exists).
 - `ewa enable` / `ewa disable` — toggle `enabled`.
 - `ewa status` — show the current per-guild config.
+- `ewa list-overrides` — list this guild's overrides, paginated (◀/▶ buttons + page select). Gated.
+- `ewa check-override <hash|media>` — check whether a hash (or the media in the target message) is overridden. Permissive.
+- `ewa remove-override <hash|media>` — remove an override by hash, or by the media in the target message. Gated.
+- `ewa report-fp` — report the media in a message as a false positive; adds it to this guild's overrides. Permissive.
 
 `→ decision`: commands mutate and immediately persist the per-guild file (§2 + §7); no
 commit step, no staging.
