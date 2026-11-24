@@ -1,4 +1,4 @@
-"""Moderation actions: delete / mention / dm / mute / kick / ban (``05_actions.md``).
+"""Moderation actions: delete / send_warning / send_warning_private / mute / kick / ban (``05_actions.md``).
 
 Actions are **independent and non-blocking** — if one fails (missing bit, hierarchy,
 overwrite, ``Forbidden``), the others still run and the failure is logged, never fatal.
@@ -7,7 +7,7 @@ hierarchy, evaluated by :class:`permissions.ActionPermissions`.
 
 Execution order is fixed (``05_actions.md`` §4):
 
-    delete -> mention -> dm -> mute -> kick -> ban
+    delete -> send_warning -> send_warning_private -> mute -> kick -> ban
 
 ``delete`` is the primary action (removes the content) and runs first; the others are
 best-effort and never slow or block it. Actions run in the same ``on_message`` pass so
@@ -63,21 +63,23 @@ class ActionRunner:
             elif reason:
                 logger.info("action skipped (delete): %s", reason)
 
-        if self.actions.mention:
-            reason = self.permissions.skip_reason("mention", author)
-            if not reason and await self._mention(
+        if self.actions.send_warning:
+            reason = self.permissions.skip_reason("send_warning", author)
+            if not reason and await self._send_warning(
                 message, source, warnings, reasons, media_hash
             ):
-                actions_run.append("mention")
+                actions_run.append("send_warning")
             elif reason:
-                logger.info("action skipped (mention): %s", reason)
+                logger.info("action skipped (send_warning): %s", reason)
 
-        if self.actions.dm:
-            reason = self.permissions.skip_reason("dm", author)
-            if not reason and await self._dm(author, source, warnings, reasons):
-                actions_run.append("dm")
+        if self.actions.send_warning_private:
+            reason = self.permissions.skip_reason("send_warning_private", author)
+            if not reason and await self._send_warning_private(
+                author, source, warnings, reasons
+            ):
+                actions_run.append("send_warning_private")
             elif reason:
-                logger.info("action skipped (dm): %s", reason)
+                logger.info("action skipped (send_warning_private): %s", reason)
 
         if self.actions.mute:
             reason = self.permissions.skip_reason("mute", author)
@@ -117,7 +119,7 @@ class ActionRunner:
             return True
         return False
 
-    async def _mention(
+    async def _send_warning(
         self,
         message: discord.Message,
         source: str,
@@ -142,7 +144,7 @@ class ActionRunner:
             return True
         return False
 
-    async def _dm(
+    async def _send_warning_private(
         self,
         author: discord.Member,
         source: str,

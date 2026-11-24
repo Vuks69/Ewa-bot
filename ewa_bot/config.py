@@ -14,7 +14,7 @@ JSON schema (version 1):
       "bypass_roles": [111111111111111111],
       "log_channel_id": 333333333333333333,
       "whitelist": ["<hex>", "..."],
-      "actions": {"delete": true, "mention": false, "dm": false, "mute": false,
+      "actions": {"delete": true, "send_warning": false, "send_warning_private": false, "mute": false,
                   "kick": false, "ban": false}
     }
 
@@ -47,8 +47,8 @@ class ActionFlags:
     """
 
     delete: bool = False
-    mention: bool = False
-    dm: bool = False
+    send_warning: bool = False
+    send_warning_private: bool = False
     mute: bool = False
     kick: bool = False
     ban: bool = False
@@ -59,8 +59,8 @@ class ActionFlags:
             name
             for name, value in (
                 ("delete", self.delete),
-                ("mention", self.mention),
-                ("dm", self.dm),
+                ("send_warning", self.send_warning),
+                ("send_warning_private", self.send_warning_private),
                 ("mute", self.mute),
                 ("kick", self.kick),
                 ("ban", self.ban),
@@ -100,8 +100,8 @@ class GuildConfig:
         actions_raw = data.get("actions", {}) or {}
         actions = ActionFlags(
             delete=bool(actions_raw.get("delete", False)),
-            mention=bool(actions_raw.get("mention", False)),
-            dm=bool(actions_raw.get("dm", False)),
+            send_warning=bool(actions_raw.get("send_warning", False)),
+            send_warning_private=bool(actions_raw.get("send_warning_private", False)),
             mute=bool(actions_raw.get("mute", False)),
             kick=bool(actions_raw.get("kick", False)),
             ban=bool(actions_raw.get("ban", False)),

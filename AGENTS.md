@@ -47,7 +47,7 @@ Full context: `planning/00_init.md`. Authoritative decisions: `04_architecture.m
   policy — see `01_sources.md` §4). Slash commands arrive via interactions.
 - **Embeds for what users read; plain text is fine for acks.** Embeds carry the factual
   verdict + library `.warnings` + actions run for the responses users will actually look
-  at — the mention action, the log-channel post, and non-ephemeral confirmations.
+  at — the send_warning action, the log-channel post, and non-ephemeral confirmations.
   Transient ephemeral acks ("Guild enabled", "Could not find that message") may be plain
   text. Interactive pieces use **Components v2** (`discord.ui.LayoutView`). Built in
   `ewa_bot/presentation.py`.
@@ -86,7 +86,7 @@ Short-circuit early to keep latency low:
   `MUTE_MEMBERS` (1<<22) — the usual mistake. Check via `channel.permissions_for(guild.me)`
   + role **hierarchy** (applies channel **overwrites**); never raw bits. Actions are
   **independent/non-blocking** (a failed one is logged, not fatal), `delete` runs first, and
-  `dm` can still fail with `Forbidden` (Discord privacy) — catch and continue.
+  `send_warning_private` can still fail with `Forbidden` (Discord privacy) — catch and continue.
 
 ## Config & data
 
@@ -115,7 +115,7 @@ ewa_bot/
   permissions.py   # config gate + permission bits + role hierarchy
   media.py         # attachment vs pasted-URL classification; URL sniffing
   scan.py          # thin wrapper over epilepsy_warning.analyze_file
-  actions.py       # delete/ping/dm/mute/kick/ban, permission-gated
+  actions.py       # delete/send_warning/send_warning_private/mute/kick/ban, permission-gated
   presentation.py  # embeds + Components v2 (LayoutView) builders
   caching.py       # in-memory hash cache + hash()
   telemetry.py     # trigger log, false-positive log (if enabled)

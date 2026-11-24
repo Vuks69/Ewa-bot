@@ -55,8 +55,8 @@ ewa_bot/
   permissions.py     # config gate + action permission bits + role hierarchy
   media.py           # attachment vs pasted-URL classification; media URL sniffing
   scan.py            # thin wrapper: analyze_file(path, AnalysisOptions(quick=True))
-  actions.py         # delete/mention/dm/mute/kick/ban, each permission-gated
-  presentation.py    # Discord embeds for the mention/log/reply messages
+  actions.py         # delete/send_warning/send_warning_private/mute/kick/ban, each permission-gated
+  presentation.py    # Discord embeds for the send-warning/log/reply messages
   caching.py         # in-memory hash cache (whitelist + triggering); hash()
   telemetry.py       # trigger log, false-positive log (only if TELEMETRY_ENABLED)
   logging_config.py  # discord.py uses stdlib logging — configure here
@@ -99,7 +99,7 @@ on_message(message):
 
 `→ decision`: `RECALL_PRIOR` skips detect but **still runs the configured actions** for
 the current message (a repeat of known-bad media should be cleaned up; use the current
-author for mention/dm, not the original poster).
+author for send_warning/send_warning_private, not the original poster).
 
 ---
 
@@ -175,7 +175,7 @@ tuned.
 
 ## 7. Responses & logging — embeds + Components v2
 
-`→ decision`: embeds for the responses users will actually read — the **mention** action,
+`→ decision`: embeds for the responses users will actually read — the **send_warning** action,
 the **log-channel** post (`05_actions.md`), and non-ephemeral confirmations (`03_telemetry.md`
 §4) — carrying the detection verdict, the library's `.warnings` (e.g. `profile_coverage_partial`),
 and what action ran. Transient ephemeral acks ("Guild enabled", "Could not find that message")
@@ -205,7 +205,7 @@ standard `view=` parameter — `channel.send(view=...)`,
 `interaction.response.send_message(view=...)`, `interaction.followup.send(view=...)` — the
 same mechanism as `ui.View`.
 
-`→ decision`: build the embed in `presentation.py` so the mention, the log post, and the
+`→ decision`: build the embed in `presentation.py` so the send_warning, the log post, and the
 report-fp reply share a single format. The embed conveys only
 factual detection output (verdict + warnings + actions run) — never an authoritative
 medical claim (`01_sources.md` §2, `05_actions.md` §4).

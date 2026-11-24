@@ -13,8 +13,8 @@ Any subset of these may be configured per guild (`02_config.md` §2/§4):
 | Action        | Result                                    |
 | ------------- | ----------------------------------------- |
 | `delete`      | Delete the offending message.             |
-| `mention`     | Send a message in-channel (or log channel).|
-| `dm`          | DM the offending member.                  |
+| `send_warning`     | Send a message in-channel (or log channel). |
+| `send_warning_private` | DM the offending member.                |
 | `mute`        | Apply a timed-out-member timeout.         |
 | `kick`        | Kick the offending member.                |
 | `ban`         | Ban the offending member.                 |
@@ -30,8 +30,8 @@ failed action is logged, not fatal (`05 §5`).
 | Action        | discord.py flag       | Current bit             |
 | ------------- | --------------------- | ----------------------- |
 | `delete`      | `manage_messages`     | `MANAGE_MESSAGES` 1<<13 |
-| `mention`     | `send_messages`       | `SEND_MESSAGES` 1<<11   |
-| `dm`          | *(none)*              | —                       |
+| `send_warning`     | `send_messages`   | `SEND_MESSAGES` 1<<11  |
+| `send_warning_private` | *(none)* | —                      |
 | `mute`        | `moderate_members`    | `MODERATE_MEMBERS` 1<<40|
 | `kick`        | `kick_members`        | `KICK_MEMBERS` 1<<1     |
 | `ban`         | `ban_members`         | `BAN_MEMBERS` 1<<2      |
@@ -76,7 +76,8 @@ where the bot lacks the bit — e.g. a forum post vs. the main channel — must 
 ```
 run_actions(message, verdict):
   if delete: attempt_delete(message)          # primary — remove the content
-  if mention:   attempt_mention(message)            # in-channel or log channel
+  if send_warning: attempt_send_warning(message)     # in-channel or log channel
+  if send_warning_private: attempt_send_warning_private(author)
   if mute:   attempt_mute(author)
   if kick:   attempt_kick(author)
   if ban:    attempt_ban(author)
@@ -139,14 +140,14 @@ not trip the gateway limit.
 
 ---
 
-## 6. DM-specific gotcha
+## 6. send_warning_private gotcha
 
 There is **no permission bit** for DMing a member, but Discord privacy settings can block
 the DM anyway (e.g. "Direct Messages from all members" is off). An `author.send()` can
 fail with `Forbidden` even though the action is "permitted".
 
 `→ decision`: catch `Forbidden` on the DM and **skip it gracefully** (log), continuing
-with any remaining actions. Never let a failed DM fail delete/mention/mute/kick/ban.
+with any remaining actions. Never let a failed send_warning_private fail delete/send_warning/mute/kick/ban.
 
 ---
 

@@ -90,10 +90,10 @@ class ActionPermissions:
         # does NOT obey the role hierarchy (topics/permissions). No hierarchy check.
         return self._ctx.has_bit(Permissions(manage_messages=True))
 
-    def mention(self) -> bool:
+    def send_warning(self) -> bool:
         return self._ctx.has_bit(Permissions(send_messages=True))
 
-    def dm(self) -> bool:
+    def send_warning_private(self) -> bool:
         # No permission bit governs DMing; Discord privacy may still block it, caught at
         # send time by actions.py.
         return True
@@ -122,10 +122,10 @@ class ActionPermissions:
         place; couples to the bool gates above."""
         if action == "delete":
             return "" if self.delete(author) else "bot lacks MANAGE_MESSAGES"
-        if action == "mention":
-            return "" if self.mention() else "bot lacks SEND_MESSAGES"
-        if action == "dm":
-            return ""  # dm is always gate-allowed
+        if action == "send_warning":
+            return "" if self.send_warning() else "bot lacks SEND_MESSAGES"
+        if action == "send_warning_private":
+            return ""  # send_warning_private is always gate-allowed
         if action == "mute":
             bit, missing = Permissions(moderate_members=True), "bot lacks MODERATE_MEMBERS"
         elif action == "kick":

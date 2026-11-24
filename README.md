@@ -17,7 +17,7 @@ On every message in a configured guild the bot:
 3. Runs the detection engine (`quick=True`, recall-biased, early-stopping) on
    each media item after a cheap **blake2b hash** first-layer check.
 4. On a triggering verdict, runs the configured, permission-gated actions
-   (delete / ping / dm / mute / kick / ban) — any independent combo — in the
+   (delete / send_warning / send_warning_private / mute / kick / ban) — any independent combo — in the
    same pass, before any rate-limit concerns.
 5. Optionally appends to an append-only telemetry log when `TELEMETRY_ENABLED`.
 
@@ -39,7 +39,7 @@ ewa_bot/
   permissions.py     # config gate + action permission bits + role hierarchy
   media.py           # attachment vs pasted-URL classification; media URL sniffing
   scan.py            # thin wrapper: analyze_file(path, AnalysisOptions(quick=True))
-  actions.py         # delete/ping/dm/mute/kick/ban, each permission-gated
+  actions.py         # delete/send_warning/send_warning_private/mute/kick/ban, each permission-gated
   presentation.py    # Discord embeds + Components-v2 (LayoutView) builders
   caching.py         # in-memory hash cache (whitelist + triggering); hash()
   telemetry.py      # trigger log, false-positive log (only if TELEMETRY_ENABLED)
@@ -78,7 +78,7 @@ All configuration is slash commands gated by `can_configure` (Administrator OR
 
 - `ewa setup` — set log channel, action flags, bypass roles, admin role.
 - `ewa config log <#channel>` — set/clear the log channel.
-- `ewa config actions <delete,ping,dm,mute,kick,ban>` — set the enabled subset.
+- `ewa config actions <delete,send_warning,send_warning_private,mute,kick,ban>` — set the enabled subset.
 - `ewa bypass add <role>` / `ewa bypass remove <role>`.
 - `ewa admin-role <role|null>` — set/clear the configurable admin role (validated).
 - `ewa enable` / `ewa disable`.
