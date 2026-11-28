@@ -139,7 +139,7 @@ ewa_bot/
 | `DISCORD_TOKEN`        | yes      | —         | Bot token — mount as secret/file at run time. |
 | `TELEMETRY_ENABLED`    | no       | `false`   | Opt-in; read before the loop. |
 | `DATA_DIR`             | no       | `/app/data` | Config JSON + telemetry JSONL location. |
-| `DISCORD_APPLICATION_ID` | no     | —         | Only for **global** command registration. |
+| `DISCORD_APPLICATION_ID` | no     | —         | Only for OAuth **app-style** installs (non-bot token). Commands are registered globally at startup, deriving the ID from `DISCORD_TOKEN`. |
 
 ## References
 

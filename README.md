@@ -68,9 +68,10 @@ export TELEMETRY_ENABLED=true   # optional, opt-in telemetry (default: false)
 uv run python -m ewa_bot.main   # or: ewa  (console script)
 ```
 
-Slash commands are registered on guild sync (see `main.py`). A global command
-registration also needs `DISCORD_APPLICATION_ID` set; per-guild registration
-needs nothing.
+Slash commands are registered **globally** on startup (see `bot.py`), so they are
+available in every guild and the profile shows the "Supports Commands" badge. Global
+registration needs the `application.commands` OAuth2 scope enabled on the app;
+`DISCORD_APPLICATION_ID` is only needed for OAuth app-style installs.
 
 ## Configuration
 

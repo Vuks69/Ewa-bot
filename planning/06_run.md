@@ -208,7 +208,7 @@ air-gapped build, vendor `epilepsy-warning` (path source) and pre-populate the u
 | `DISCORD_TOKEN`         | yes      | —         | Bot token. Prefer mounting as a secret/file rather than hard-coding; a plain env var is the minimal option. |
 | `TELEMETRY_ENABLED`     | no       | `false`   | Opt-in telemetry (`03_telemetry.md` §5). Read before the event loop — cannot be toggled at runtime. |
 | `DATA_DIR`              | no       | `/app/data` | Where config JSON + telemetry JSONL are stored. Mount a volume here (`02_config.md` §7). |
-| `DISCORD_APPLICATION_ID`| no       | —         | Application ID — only needed if registering commands **globally**. Per-guild registration needs nothing. |
+| `DISCORD_APPLICATION_ID`| no       | —         | Only needed for OAuth **app-style** installs where the token is not a bot token. Global command registration (done at startup, `04_architecture.md`) uses the application ID derived from `DISCORD_TOKEN`. |
 
 `→ decision`: **gateway intents are set in code** (`discord.Intents`, `04_architecture.md`
 §1) — there is no intent env var. `MESSAGE_CONTENT` must be enabled in **both** the
