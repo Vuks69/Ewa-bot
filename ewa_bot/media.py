@@ -113,9 +113,13 @@ async def collect_media(
     items: list[MediaItem] = []
 
     for attachment in message.attachments:
-        fetched = await _fetch_attachment(attachment, timeout=timeout, max_bytes=max_bytes)
+        fetched = await _fetch_attachment(
+            attachment, timeout=timeout, max_bytes=max_bytes
+        )
         if fetched is not None:
-            items.append(MediaItem(data=fetched, kind="upload", filename=attachment.filename))
+            items.append(
+                MediaItem(data=fetched, kind="upload", filename=attachment.filename)
+            )
 
     for url in _extract_urls(message.content):
         sniffed = await _sniff_url(url, http=http, timeout=timeout, max_bytes=max_bytes)
@@ -189,7 +193,9 @@ def _host_only(raw: str) -> str:
 
 
 def _host_in_blocklist(host: str) -> bool:
-    return any(host == suffix or host.endswith("." + suffix) for suffix in HOST_BLOCKLIST)
+    return any(
+        host == suffix or host.endswith("." + suffix) for suffix in HOST_BLOCKLIST
+    )
 
 
 def _is_blocked_ip(ip: str) -> bool:
@@ -246,7 +252,9 @@ async def _sniff_url(
                 logger.debug("URL status %s: %s", response.status, url)
                 return None
 
-            content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            content_type = (
+                response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            )
             if content_type and content_type not in MEDIA_CONTENT_TYPES:
                 logger.debug("Content-Type reject (%s): %s", content_type, url)
                 return None
@@ -301,4 +309,5 @@ def _magic_type(data: bytes) -> Optional[str]:
 
 def _aiohttp_timeout(seconds: float):
     from aiohttp import ClientTimeout
+
     return ClientTimeout(total=seconds)

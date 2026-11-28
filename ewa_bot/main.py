@@ -25,13 +25,20 @@ def _data_dir() -> str:
 
 def _telemetry_enabled() -> bool:
     """Opt-in telemetry. Read before the loop; not runtime-toggleable."""
-    return os.environ.get("TELEMETRY_ENABLED", "false").lower() in {"true", "1", "yes", "on"}
+    return os.environ.get("TELEMETRY_ENABLED", "false").lower() in {
+        "true",
+        "1",
+        "yes",
+        "on",
+    }
 
 
 def _token() -> str:
     token = os.environ.get("DISCORD_TOKEN")
     if not token:
-        raise RuntimeError("DISCORD_TOKEN is required (mount it as a secret/env at run time)")
+        raise RuntimeError(
+            "DISCORD_TOKEN is required (mount it as a secret/env at run time)"
+        )
     return token
 
 

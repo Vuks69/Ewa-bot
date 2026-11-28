@@ -66,7 +66,9 @@ def log_embed(
         (
             f"Channel: {channel_name}",
             f"Author: <@{author_id}>",
-            f"Media: [source]({media_url})" if media_url else f"Media: {_truncate(media)}",
+            f"Media: [source]({media_url})"
+            if media_url
+            else f"Media: {_truncate(media)}",
             f"Actions taken: {', '.join(actions_run) or 'none'}",
         )
     )

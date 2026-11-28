@@ -69,6 +69,7 @@ no extra dependency. `sha1` is an acceptable fallback if a downstream tool expec
 ```python
 import hashlib
 
+
 def media_hash(data: bytes) -> str:
     return hashlib.blake2b(data, digest_size=64).hexdigest()
 ```

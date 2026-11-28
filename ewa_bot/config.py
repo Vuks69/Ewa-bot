@@ -121,7 +121,7 @@ def _as_id(value: Any) -> Optional[int]:
         return None
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         logger.warning("Ignoring invalid ID %r", value)
         return None
 
@@ -163,7 +163,7 @@ class ConfigStore:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             config = GuildConfig()
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError, OSError:
             logger.warning("Corrupt config for %s; using defaults", guild_id)
             config = GuildConfig()
         else:

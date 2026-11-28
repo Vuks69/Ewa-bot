@@ -84,7 +84,12 @@ any network access at build time.
 Stable entry points, all accept an optional `AnalysisOptions`:
 
 ```python
-from epilepsy_warning import analyze_file, analyze_bytes, analyze_frames, AnalysisOptions
+from epilepsy_warning import (
+    analyze_file,
+    analyze_bytes,
+    analyze_frames,
+    AnalysisOptions,
+)
 
 # File on disk — streamed frame by frame, no temp file, no network.
 result = analyze_file(path, options=None)
@@ -158,8 +163,8 @@ Verified facts:
 - Intents are enabled by subclassing and setting flags:
   ```python
   intents = discord.Intents.default()
-  intents.message_content = True   # privileged — see Discord API §4
-  client = discord.Client(intents=intents)   # `intents` is required in 2.0+
+  intents.message_content = True  # privileged — see Discord API §4
+  client = discord.Client(intents=intents)  # `intents` is required in 2.0+
   ```
 - `discord.Permissions` holds the permission bits; use
   `channel.permissions_for(member)` / `guild.me.check_permission(...)` to test

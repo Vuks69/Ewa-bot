@@ -17,15 +17,16 @@ import discord
 import discord.appcommands as ac
 
 intents = discord.Intents.default()
-intents.guild_messages = True      # delivers MESSAGE_CREATE (1<<9)
-intents.message_content = True     # privileged — content/embeds/attachments (1<<15)
+intents.guild_messages = True  # delivers MESSAGE_CREATE (1<<9)
+intents.message_content = True  # privileged — content/embeds/attachments (1<<15)
 bot = discord.appcommands.Bot(intents=intents)
 
-@ac.command(name="setup", description="Configure the bot for this guild")
-async def setup(interaction: discord.Interaction):
-    ...
 
-bot.tree.command(setup)            # register on the command tree
+@ac.command(name="setup", description="Configure the bot for this guild")
+async def setup(interaction: discord.Interaction): ...
+
+
+bot.tree.command(setup)  # register on the command tree
 ```
 
 `→ decision`: **`MESSAGE_CONTENT` is used only for scanning, never for command parsing.**

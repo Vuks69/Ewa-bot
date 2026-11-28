@@ -63,7 +63,7 @@ class Cache:
             return set()
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError, ValueError):
+        except json.JSONDecodeError, OSError, ValueError:
             return set()
         if isinstance(payload, list):
             return normalize_hashes(payload)
@@ -74,7 +74,9 @@ class Cache:
         path = self._known_triggering_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(sorted(self._known_triggering), indent=2), encoding="utf-8")
+        tmp.write_text(
+            json.dumps(sorted(self._known_triggering), indent=2), encoding="utf-8"
+        )
         os.replace(tmp, path)
 
     def is_known_trigger(self, digest: str) -> bool:

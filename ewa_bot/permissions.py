@@ -39,7 +39,11 @@ def can_configure(guild: Guild, member: Member, admin_role_id: Optional[int]) ->
     permissions = member.guild_permissions
     if permissions.administrator or permissions.manage_guild:
         return True
-    if admin_role_id is not None and _member_has_role(member, admin_role_id) and guild.get_role(admin_role_id) is not None:
+    if (
+        admin_role_id is not None
+        and _member_has_role(member, admin_role_id)
+        and guild.get_role(admin_role_id) is not None
+    ):
         return True
     return False
 
@@ -99,22 +103,19 @@ class ActionPermissions:
         return True
 
     def mute(self, author: Member) -> bool:
-        return (
-            self._ctx.has_bit(Permissions(moderate_members=True))
-            and self._ctx.ranked_above(author)
-        )
+        return self._ctx.has_bit(
+            Permissions(moderate_members=True)
+        ) and self._ctx.ranked_above(author)
 
     def kick(self, author: Member) -> bool:
-        return (
-            self._ctx.has_bit(Permissions(kick_members=True))
-            and self._ctx.ranked_above(author)
-        )
+        return self._ctx.has_bit(
+            Permissions(kick_members=True)
+        ) and self._ctx.ranked_above(author)
 
     def ban(self, author: Member) -> bool:
-        return (
-            self._ctx.has_bit(Permissions(ban_members=True))
-            and self._ctx.ranked_above(author)
-        )
+        return self._ctx.has_bit(
+            Permissions(ban_members=True)
+        ) and self._ctx.ranked_above(author)
 
     def skip_reason(self, action: str, author: Member) -> str:
         """Why ``action`` was blocked ("" when allowed). Drives the ``05_actions.md`` §7
@@ -127,7 +128,10 @@ class ActionPermissions:
         if action == "send_warning_private":
             return ""  # send_warning_private is always gate-allowed
         if action == "mute":
-            bit, missing = Permissions(moderate_members=True), "bot lacks MODERATE_MEMBERS"
+            bit, missing = (
+                Permissions(moderate_members=True),
+                "bot lacks MODERATE_MEMBERS",
+            )
         elif action == "kick":
             bit, missing = Permissions(kick_members=True), "bot lacks KICK_MEMBERS"
         else:  # ban

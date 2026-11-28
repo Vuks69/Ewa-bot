@@ -49,8 +49,10 @@ hierarchy **and** channel overwrites:
 ```python
 from discord import Guild
 
+
 def bot_has(channel, flag: discord.PermissionsFlag) -> bool:
     return flag in channel.permissions_for(guild.me)
+
 
 def bot_ranked_above(member: "Member") -> bool:
     # guild.me is sorted highest -> lowest

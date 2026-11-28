@@ -87,7 +87,10 @@ def _parse_actions(value: str) -> tuple[list[str], str]:
         if not name:
             continue
         if name not in ACTION_NAMES:
-            return [], f"Invalid action '{raw.strip()}'. Valid: {', '.join(ACTION_NAMES)}"
+            return (
+                [],
+                f"Invalid action '{raw.strip()}'. Valid: {', '.join(ACTION_NAMES)}",
+            )
         if name in names:
             continue
         names.append(name)
@@ -111,7 +114,9 @@ async def setup(interaction: discord.Interaction) -> None:
         await interaction.response.send_message("Run this in a guild.", ephemeral=True)
         return
     if ctx is not True:
-        await interaction.response.send_message("You are not authorized to configure this guild.", ephemeral=True)
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
         return
 
     bot = _bot(interaction)
@@ -124,7 +129,9 @@ async def setup(interaction: discord.Interaction) -> None:
         role = interaction.options["admin_role"]
         # Validate the role exists before saving (``02_config.md`` §3).
         if guild.get_role(role.id) is None:
-            await interaction.response.send_message("That role does not exist in this guild.", ephemeral=True)
+            await interaction.response.send_message(
+                "That role does not exist in this guild.", ephemeral=True
+            )
             return
         config.admin_role_id = role.id
     if interaction.options.get("bypass_roles"):
@@ -140,31 +147,42 @@ async def setup(interaction: discord.Interaction) -> None:
         config.actions = flags
 
     bot.save_config(guild.id, config)
-    await interaction.response.send_message(
-        "Configuration saved.", ephemeral=True
-    )
+    await interaction.response.send_message("Configuration saved.", ephemeral=True)
 
 
 # --- config subcommands ----------------------------------------------------
 
 
-@ac.command(name="config-log", description="Set or clear the channel where triggers are logged.")
-async def config_log(interaction: discord.Interaction, channel: Optional[discord.TextChannel]) -> None:
+@ac.command(
+    name="config-log", description="Set or clear the channel where triggers are logged."
+)
+async def config_log(
+    interaction: discord.Interaction, channel: Optional[discord.TextChannel]
+) -> None:
     if _authorized(interaction) is not True:
-        await interaction.response.send_message("You are not authorized to configure this guild.", ephemeral=True)
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
         return
     bot = _bot(interaction)
     config = bot.config_for(interaction.guild.id)
     config.log_channel_id = channel.id if channel else None
     bot.save_config(interaction.guild.id, config)
     target = f"<#{channel.id}>" if channel else "cleared"
-    await interaction.response.send_message(f"Log channel set to {target}.", ephemeral=True)
+    await interaction.response.send_message(
+        f"Log channel set to {target}.", ephemeral=True
+    )
 
 
-@ac.command(name="config-actions", description="Set the enabled action subset, e.g. delete,send_warning,send_warning_private.")
+@ac.command(
+    name="config-actions",
+    description="Set the enabled action subset, e.g. delete,send_warning,send_warning_private.",
+)
 async def config_actions(interaction: discord.Interaction, actions: str) -> None:
     if _authorized(interaction) is not True:
-        await interaction.response.send_message("You are not authorized to configure this guild.", ephemeral=True)
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
         return
     names, err = _parse_actions(actions)
     if err:
@@ -177,42 +195,59 @@ async def config_actions(interaction: discord.Interaction, actions: str) -> None
         setattr(flags, name, True)
     config.actions = flags
     bot.save_config(interaction.guild.id, config)
-    await interaction.response.send_message(f"Actions enabled: {', '.join(names)}.", ephemeral=True)
+    await interaction.response.send_message(
+        f"Actions enabled: {', '.join(names)}.", ephemeral=True
+    )
 
 
 @ac.command(name="bypass-add", description="Add a role whose members bypass the scan.")
 async def bypass_add(interaction: discord.Interaction, role: discord.Role) -> None:
     if _authorized(interaction) is not True:
-        await interaction.response.send_message("You are not authorized to configure this guild.", ephemeral=True)
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
         return
     bot = _bot(interaction)
     config = bot.config_for(interaction.guild.id)
     config.bypass_roles.add(role.id)
     bot.save_config(interaction.guild.id, config)
-    await interaction.response.send_message(f"<@{role.id}> added to bypass roles.", ephemeral=True)
+    await interaction.response.send_message(
+        f"<@{role.id}> added to bypass roles.", ephemeral=True
+    )
 
 
 @ac.command(name="bypass-remove", description="Remove a role from the bypass list.")
 async def bypass_remove(interaction: discord.Interaction, role: discord.Role) -> None:
     if _authorized(interaction) is not True:
-        await interaction.response.send_message("You are not authorized to configure this guild.", ephemeral=True)
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
         return
     bot = _bot(interaction)
     config = bot.config_for(interaction.guild.id)
     config.bypass_roles.discard(role.id)
     bot.save_config(interaction.guild.id, config)
-    await interaction.response.send_message(f"<@{role.id}> removed from bypass roles.", ephemeral=True)
+    await interaction.response.send_message(
+        f"<@{role.id}> removed from bypass roles.", ephemeral=True
+    )
 
 
-@ac.command(name="admin-role", description="Set or clear the role that may configure (null clears it).")
+@ac.command(
+    name="admin-role",
+    description="Set or clear the role that may configure (null clears it).",
+)
 async def admin_role(
     interaction: discord.Interaction, role: Optional[discord.Role]
 ) -> None:
     if _authorized(interaction) is not True:
-        await interaction.response.send_message("You are not authorized to configure this guild.", ephemeral=True)
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
         return
     if role and interaction.guild.get_role(role.id) is None:
-        await interaction.response.send_message("That role does not exist in this guild.", ephemeral=True)
+        await interaction.response.send_message(
+            "That role does not exist in this guild.", ephemeral=True
+        )
         return
     bot = _bot(interaction)
     config = bot.config_for(interaction.guild.id)
@@ -229,7 +264,9 @@ async def admin_role(
 @ac.command(name="enable", description="Enable scanning for this guild.")
 async def enable(interaction: discord.Interaction) -> None:
     if _authorized(interaction) is not True:
-        await interaction.response.send_message("You are not authorized to configure this guild.", ephemeral=True)
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
         return
     bot = _bot(interaction)
     config = bot.config_for(interaction.guild.id)
@@ -238,10 +275,14 @@ async def enable(interaction: discord.Interaction) -> None:
     await interaction.response.send_message("Scanning enabled.", ephemeral=True)
 
 
-@ac.command(name="disable", description="Disable scanning for this guild (keeps config).")
+@ac.command(
+    name="disable", description="Disable scanning for this guild (keeps config)."
+)
 async def disable(interaction: discord.Interaction) -> None:
     if _authorized(interaction) is not True:
-        await interaction.response.send_message("You are not authorized to configure this guild.", ephemeral=True)
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
         return
     bot = _bot(interaction)
     config = bot.config_for(interaction.guild.id)
@@ -263,7 +304,9 @@ async def status(interaction: discord.Interaction) -> None:
         f"Bypass roles: {len(config.bypass_roles)}",
         f"Overrides: {len(config.override)}",
     ]
-    embed = discord.Embed(title="Ewa Bot configuration", description="\n".join(fields), color=0x2ECC71)
+    embed = discord.Embed(
+        title="Ewa Bot configuration", description="\n".join(fields), color=0x2ECC71
+    )
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
@@ -310,7 +353,9 @@ class ReportFalsePositiveView(discord.ui.View):
             return
 
         config = self.bot.config_for(self.guild_id)
-        config.override.add(self.digest)  # idempotent; also records the first occurrence
+        config.override.add(
+            self.digest
+        )  # idempotent; also records the first occurrence
         self.bot.save_config(self.guild_id, config)
 
         # Append to the false-positive telemetry log when telemetry is enabled (optional).
@@ -364,20 +409,28 @@ class _OverridePageView(discord.ui.View):
         self.bot = bot
         self.guild_id = guild_id
         self.hashes = sorted(hashes)
-        self.total_pages = max(1, (len(self.hashes) + OVERRIDE_PAGE_SIZE - 1) // OVERRIDE_PAGE_SIZE)
+        self.total_pages = max(
+            1, (len(self.hashes) + OVERRIDE_PAGE_SIZE - 1) // OVERRIDE_PAGE_SIZE
+        )
         self.page = max(1, min(page, self.total_pages))
 
-        self.prev = discord.ui.Button(emoji="\u25c0", label="Previous", style=discord.ButtonStyle.primary)
+        self.prev = discord.ui.Button(
+            emoji="\u25c0", label="Previous", style=discord.ButtonStyle.primary
+        )
         self.prev.custom_id = "ov_prev"
         self.prev.callback = self._on_button
         self.add_item(self.prev)
 
-        self.next = discord.ui.Button(emoji="\u25b6", label="Next", style=discord.ButtonStyle.primary)
+        self.next = discord.ui.Button(
+            emoji="\u25b6", label="Next", style=discord.ButtonStyle.primary
+        )
         self.next.custom_id = "ov_next"
         self.next.callback = self._on_button
         self.add_item(self.next)
 
-        self.select = discord.ui.Select(placeholder="Go to a page", options=self._page_options())
+        self.select = discord.ui.Select(
+            placeholder="Go to a page", options=self._page_options()
+        )
         self.select.callback = self._on_select
         self.add_item(self.select)
 
@@ -395,7 +448,11 @@ class _OverridePageView(discord.ui.View):
         if 1 < lo:
             options.insert(0, discord.SelectOption(label="1", value="1"))
         if self.total_pages > hi:
-            options.append(discord.SelectOption(label=str(self.total_pages), value=str(self.total_pages)))
+            options.append(
+                discord.SelectOption(
+                    label=str(self.total_pages), value=str(self.total_pages)
+                )
+            )
         for option in options:
             if option.value == str(self.page):
                 option.default = True
@@ -403,16 +460,24 @@ class _OverridePageView(discord.ui.View):
 
     def _embed(self) -> discord.Embed:
         page = self._slice()
-        body = "\n".join(f"• {h}" for h in page) if page else "_None — this guild has no overrides._"
+        body = (
+            "\n".join(f"• {h}" for h in page)
+            if page
+            else "_None — this guild has no overrides._"
+        )
         return discord.Embed(
             title="Overrides",
             description=f"```txt\n{body}\n```",
             color=0x9B59B6,
-        ).set_footer(text=f"Page {self.page} / {self.total_pages} — {len(self.hashes)} override(s)")
+        ).set_footer(
+            text=f"Page {self.page} / {self.total_pages} — {len(self.hashes)} override(s)"
+        )
 
     async def _change(self, interaction: discord.Interaction, page: int) -> None:
         page = max(1, min(page, self.total_pages))
-        view = _OverridePageView(bot=self.bot, guild_id=self.guild_id, hashes=self.hashes, page=page)
+        view = _OverridePageView(
+            bot=self.bot, guild_id=self.guild_id, hashes=self.hashes, page=page
+        )
         await interaction.response.edit_message(embed=view._embed(), view=view)
 
     async def _on_button(self, interaction: discord.Interaction) -> None:
@@ -423,7 +488,10 @@ class _OverridePageView(discord.ui.View):
         await self._change(interaction, int(interaction.data["value"]))
 
 
-@ac.command(name="list-overrides", description="List this guild's overridden hashes (paginated).")
+@ac.command(
+    name="list-overrides",
+    description="List this guild's overridden hashes (paginated).",
+)
 async def list_overrides(interaction: discord.Interaction) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
@@ -434,10 +502,14 @@ async def list_overrides(interaction: discord.Interaction) -> None:
     guild_id = interaction.guild.id
     hashes = bot.config_for(guild_id).override
     if not hashes:
-        await interaction.response.send_message("This guild has no overrides.", ephemeral=True)
+        await interaction.response.send_message(
+            "This guild has no overrides.", ephemeral=True
+        )
         return
     view = _OverridePageView(bot=bot, guild_id=guild_id, hashes=hashes, page=1)
-    await interaction.response.send_message(embed=view._embed(), view=view, ephemeral=True)
+    await interaction.response.send_message(
+        embed=view._embed(), view=view, ephemeral=True
+    )
 
 
 async def _resolve_media_digests(
@@ -510,7 +582,9 @@ async def check_override(
         attachment=attachment,
     )
     if not results:
-        await interaction.response.send_message("No media found to check.", ephemeral=True)
+        await interaction.response.send_message(
+            "No media found to check.", ephemeral=True
+        )
         return
     lines = []
     for digest, source in results:
@@ -558,17 +632,21 @@ async def remove_override(
     if removed:
         bot.save_config(guild_id, config)
         await interaction.response.send_message(
-            f"Removed {removed} override(s) from this guild's overrides.", ephemeral=True
+            f"Removed {removed} override(s) from this guild's overrides.",
+            ephemeral=True,
         )
     elif results:
         await interaction.response.send_message(
             "None of that input's media are in this guild's overrides.", ephemeral=True
         )
     else:
-        await interaction.response.send_message("No media found to remove.", ephemeral=True)
+        await interaction.response.send_message(
+            "No media found to remove.", ephemeral=True
+        )
 
 
 # --- registration ----------------------------------------------------------
+
 
 def commands() -> list[ac.Command]:
     """The slash commands, in registration order, for the bot to register on its tree."""

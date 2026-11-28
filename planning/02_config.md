@@ -80,6 +80,7 @@ A user may run config/bypass commands if **all** of:
 ```python
 from discord import Member
 
+
 def can_configure(guild: "Guild", member: Member) -> bool:
     if member.is_gateway_bot():
         return False  # never trust bots/webhooks to configure

@@ -113,7 +113,9 @@ class EwaBot(commands.Bot):
                     exc,
                 )
             except Exception:  # noqa: BLE001 - command sync must never break on_ready
-                logger.exception("Unexpected error syncing commands to guild %s", guild.id)
+                logger.exception(
+                    "Unexpected error syncing commands to guild %s", guild.id
+                )
             else:
                 logger.info(
                     "Synced %d slash commands to guild %s: %s",
@@ -217,9 +219,7 @@ class EwaBot(commands.Bot):
 
     # --- telemetry -------------------------------------------------------
 
-    def _log_trigger(
-        self, message: discord.Message, verdict: MediaVerdict
-    ) -> None:
+    def _log_trigger(self, message: discord.Message, verdict: MediaVerdict) -> None:
         """Append a minimal trigger entry to telemetry (hash-first).
 
         Deliberately lean — ``03_telemetry.md`` §5.1 keeps only what is needed to triage a
@@ -253,13 +253,19 @@ class EwaBot(commands.Bot):
             return
         channel = self.get_channel(config.log_channel_id)
         if channel is None:
-            logger.debug("Log channel %s not found; skipping log post", config.log_channel_id)
+            logger.debug(
+                "Log channel %s not found; skipping log post", config.log_channel_id
+            )
             return
         item = verdict.item
         media = item.source()
         media_url = item.url if item.kind == "url" else None
         files = (
-            [discord.File(io.BytesIO(item.data), item.filename or "media", spoiler=True)]
+            [
+                discord.File(
+                    io.BytesIO(item.data), item.filename or "media", spoiler=True
+                )
+            ]
             if item.kind == "upload"
             else None
         )
@@ -267,6 +273,7 @@ class EwaBot(commands.Bot):
         # The flagged message is gone by the time anyone acts, so this is the only surviving
         # copy; it reports by the durable ``verdict.digest`` captured here.
         from . import app_commands
+
         view = app_commands.ReportFalsePositiveView(
             bot=self, guild_id=message.guild.id, digest=verdict.digest
         )
