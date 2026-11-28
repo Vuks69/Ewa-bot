@@ -142,6 +142,13 @@ _MEDIA_URL_RE = re.compile(
     re.IGNORECASE,
 )
 
+# URLs that are site chrome rather than the embedded media: favicons, app icons, logos,
+# and other static image assets (e.g. ``…/static/img/giphy-logo.webp``). Applied only to
+# the *fallback* scan — the og:/twitter meta tags above are trusted regardless.
+_PAGE_ASSET_RE = re.compile(
+    r"(?:/static/|/favicon\.|apple-touch-icon|/icons?/|\.ico$)", re.IGNORECASE
+)
+
 
 async def collect_media(
     message: Message,
@@ -433,8 +440,11 @@ def _extract_embedded_media(
     for block in _LD_BLOCK_RE.findall(text):
         _collect_jsonld_images(json.loads(block), candidates)
 
-    # 3. Fallback: any in-body URL ending in a media extension.
-    candidates.extend(_MEDIA_URL_RE.findall(text))
+    # 3. Fallback: any in-body URL ending in a media extension, skipping site chrome
+    #    (favicon / icons / logos / static assets) that would otherwise look like media.
+    for u in _MEDIA_URL_RE.findall(text):
+        if not _PAGE_ASSET_RE.search(u):
+            candidates.append(u)
 
     seen.add(source_url)
     return [c for c in dict.fromkeys(candidates) if c not in seen]
@@ -470,6 +480,15 @@ def _emit_media_urls(value, items: list[str]) -> None:
 
 
 def _magic_type(data: bytes) -> Optional[str]:
+    # RIFF container: "RIFF" + 4-byte size at offset 4 + payload id at offset 8. WebP
+    # (image/webp) and WebM (video/webm) both live here, so the bare "RIFF" marker below
+    # would otherwise mislabel a WebP as a video/avi. Check the container id first.
+    if len(data) >= 12 and data[:4] == b"RIFF":
+        container = data[8:12]
+        if container == b"WEBP":
+            return "image/webp"
+        if container == b"WEBM":
+            return "video/webm"
     for marker, kind in _MAGIC.items():
         if data[: len(marker)] == marker:
             return kind

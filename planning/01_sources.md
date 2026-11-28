@@ -324,10 +324,22 @@ punctuation glued around a link — markdown `[text](https://…)`, surrounding 
 before it is fetched, because a glued `)` (etc.) 404s on the CDN. An in-path `.` is left
 intact (`…image.gif`), so the trim only affects the trailing run.
 
+### ⚠ Gotcha: WebP is sometimes a RIFF container, not a `WEBP` magic prefix
+
+A URL ending in `.webp` is not guaranteed to start with the `WEBP` magic marker.
+GIPHY (among others) serves **WebP in a `RIFF` container**: `RIFF` + a 4-byte file
+size + `WEBP` + a `VP8`/`VP8L`/`VP8X` chunk. A naive magic sniff that only looks for a
+`WEBP` prefix (or that lumps every `RIFF` file into `video/avi`) would misclassify this
+as a non-media video and drop it — even though the `Content-Type` correctly says
+`image/webp`.
+`→ decision`: when sniffing, if the bytes begin `RIFF`, inspect the container id at
+offset 8 (`WEBP` → `image/webp`, `WEBM` → `video/webm`) *before* falling back to the
+bare-marker table, so a RIFF-wrapped WebP/WebM is recognized as the media it is.
+
 **Unfurling (pages whose real media is linked, not the URL itself):** some hosts serve a
-beautified/link URL (e.g. `giphy.com/gifs/<code>`) that resolves to an **HTML page**, not
-the media file — so `…/giphy.gif` has no media extension, yet it *is* media. Two things
-make detection work:
+beautified/link URL (e.g. `giphy.com/gifs/<code>`, or `giphy.com/gifs/<slug>-<code>`)
+that resolves to an **HTML page**, not the media file — so the URL has no media extension,
+yet it *is* media. Two things make detection work:
 - Crawl with Discord's own user agent, `Discordbot/2.0`, so the page serves its standard
   preview metadata (Open Graph / Twitter Cards / oEmbed / Schema.org JSON-LD) instead of a
   JavaScript shell. This is how Discord itself builds the preview card.
@@ -337,7 +349,10 @@ make detection work:
   media-extension fallback — and **fetch + sniff each candidate's bytes** (never trust the
   appearance). Candidates are re-guarded (SSRF) and de-duplicated across the walk; the
   first that sniffs as media wins. The media host itself (e.g. `media*.giphy.com`) is
-  served directly with a media `Content-Type`, so no further page mining is needed.
+  served directly with a media `Content-Type`, so no further page mining is needed. The
+  media-extension **fallback** is deliberately conservative: it skips obvious site chrome
+  (`/static/`, `favicon`, `apple-touch-icon`, `/icons/`, `.ico`) so a page logo, favicon,
+  or app icon is never mistaken for the embedded media.
 
 Verified facts and open investigation items:
 
