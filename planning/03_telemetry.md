@@ -154,12 +154,12 @@ directory.
 - **Direct uploads:** bytes are already local; store the hash directly (same value the
   in-memory cache uses).
 
-Object shape:
+Object shape (intentionally minimal — no per-message or per-author identity, no detection
+internals; `03_telemetry.md` §5.1):
 
 ```json
-{"ts": "2026-11-22T20:14:03Z", "guild_id": 111, "channel_id": 222,
- "author_id": 333, "message_id": 444, "media_hash": "…", "action": "delete",
- "quick": true, "warnings": ["profile_coverage_partial"], "matched_cache": false}
+{"ts": "2026-11-22T20:14:03Z", "guild_id": 111,
+ "media_hash": "…", "source": "…"}
 ```
 
 ### 5.2 False-positive log

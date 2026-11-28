@@ -164,7 +164,7 @@ class EwaBot(commands.Bot):
         # 4. 5. Run actions and log — act before any rate-limit concerns (same pass).
         for verdict in triggering:
             actions_run = await self._run_actions(message, config, verdict)
-            self._log_trigger(message, verdict, actions_run)
+            self._log_trigger(message, verdict)
             await self._post_log(message, config, verdict, actions_run)
 
     async def _scan_one(
@@ -218,25 +218,21 @@ class EwaBot(commands.Bot):
     # --- telemetry -------------------------------------------------------
 
     def _log_trigger(
-        self, message: discord.Message, verdict: MediaVerdict, actions_run: list[str]
+        self, message: discord.Message, verdict: MediaVerdict
     ) -> None:
-        """Append a trigger entry to telemetry (hash-first)."""
+        """Append a minimal trigger entry to telemetry (hash-first).
+
+        Deliberately lean — ``03_telemetry.md`` §5.1 keeps only what is needed to triage a
+        trigger: when, which guild, which media. No per-message or per-author identity and
+        no detection internals.
+        """
         if not self._telemetry.enabled:
             return
         payload = {
             "ts": _now_iso(),
             "guild_id": message.guild.id,
-            "channel_id": message.channel.id,
-            "author_id": message.author.id,
-            "message_id": message.id,
             "media_hash": verdict.digest,
             "source": verdict.item.source(),
-            "kind": verdict.item.kind,
-            "action": ", ".join(actions_run),
-            "quick": self._policy.quick,
-            "warnings": self._warnings(verdict.result),
-            "matched_cache": verdict.matched_cache,
-            "skipped_override": verdict.skipped_override,
         }
         self._telemetry.log_trigger(payload)
 
@@ -290,13 +286,6 @@ class EwaBot(commands.Bot):
             logger.warning("Log post to %s failed: %s", config.log_channel_id, exc)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Log post failed: %s", exc)
-
-    # --- analysis-result helpers -----------------------------------------
-
-    @staticmethod
-    def _warnings(result) -> list[str]:
-        warnings = getattr(result, "warnings", None) if result is not None else None
-        return list(warnings) if warnings else []
 
 
 def _now_iso() -> str:
