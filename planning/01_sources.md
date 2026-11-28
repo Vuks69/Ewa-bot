@@ -313,6 +313,12 @@ uploads there is no host check needed — they are already files; just analyze (
 is optional, since the CDN URL is a known file). Cap the download size and add a request
 timeout so a slow URL cannot blow the latency budget.
 
+URLs are pulled out of `message.content` with a single `https?://…` regex. Prose
+punctuation glued around a link — markdown `[text](https://…)`, surrounding parentheses or
+`<…>`, or a sentence-ending period/comma — is `rstrip()`ed off the *end* of each match
+before it is fetched, because a glued `)` (etc.) 404s on the CDN. An in-path `.` is left
+intact (`…image.gif`), so the trim only affects the trailing run.
+
 Verified facts and open investigation items:
 
 - `message.attachments` is populated for **direct uploads** (and some rich media); the

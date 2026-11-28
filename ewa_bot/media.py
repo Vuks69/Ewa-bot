@@ -92,6 +92,11 @@ _MAGIC: dict[bytes, str] = {
 
 _MAX_SNIFF_BYTES = 16  # enough to read the magic markers
 
+# Trailing characters that surrounding text (markdown like ``[text](url)``, angle
+# brackets, or a sentence) glues onto a URL. rstrip() only trims the *end* of each
+# extracted match, so an in-path ``.`` such as ``image.gif`` is untouched.
+_URL_TRAILING_PUNCT = "\"'()[]<>{}.,;:!?"
+
 
 async def collect_media(
     message: Message,
@@ -139,10 +144,16 @@ async def _fetch_attachment(
 
 
 def _extract_urls(content: Optional[str]) -> list[str]:
-    """Pull candidate media URLs out of message text (skips empty content)."""
+    """Pull candidate media URLs out of message text, trimming prose punctuation.
+
+    Discord renders ``[text](https://...)`` markdown links and people often drop a URL
+    inside parentheses or angle brackets or after a period. ``URL_RE`` then captures the
+    closing ``)`` (etc.) as part of the URL, which 404s on the CDN; rstrip() strips that
+    trailing punctuation off the *end* only, so an in-path ``.`` (``image.gif``) stays.
+    """
     if not content:
         return []
-    return [m.group() for m in URL_RE.finditer(content)]
+    return [m.group().rstrip(_URL_TRAILING_PUNCT) for m in URL_RE.finditer(content)]
 
 
 def _fetch_blocked(url: str) -> bool:
