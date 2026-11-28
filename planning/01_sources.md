@@ -324,6 +324,21 @@ punctuation glued around a link — markdown `[text](https://…)`, surrounding 
 before it is fetched, because a glued `)` (etc.) 404s on the CDN. An in-path `.` is left
 intact (`…image.gif`), so the trim only affects the trailing run.
 
+**Unfurling (pages whose real media is linked, not the URL itself):** some hosts serve a
+beautified/link URL (e.g. `giphy.com/gifs/<code>`) that resolves to an **HTML page**, not
+the media file — so `…/giphy.gif` has no media extension, yet it *is* media. Two things
+make detection work:
+- Crawl with Discord's own user agent, `Discordbot/2.0`, so the page serves its standard
+  preview metadata (Open Graph / Twitter Cards / oEmbed / Schema.org JSON-LD) instead of a
+  JavaScript shell. This is how Discord itself builds the preview card.
+- When the fetched response is an HTML page rather than media bytes, read a bounded slice
+  of the body, mine it for the media it embeds — `og:image`/`og:video`,
+  `twitter:image`/`twitter:player`, JSON-LD `image`/`thumbnailUrl`/`contentUrl`, then a
+  media-extension fallback — and **fetch + sniff each candidate's bytes** (never trust the
+  appearance). Candidates are re-guarded (SSRF) and de-duplicated across the walk; the
+  first that sniffs as media wins. The media host itself (e.g. `media*.giphy.com`) is
+  served directly with a media `Content-Type`, so no further page mining is needed.
+
 Verified facts and open investigation items:
 
 - `message.attachments` is populated for **direct uploads** (and some rich media); the

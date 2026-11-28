@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 import logging
 import re
 import socket
@@ -96,6 +97,50 @@ _MAX_SNIFF_BYTES = 16  # enough to read the magic markers
 # brackets, or a sentence) glues onto a URL. rstrip() only trims the *end* of each
 # extracted match, so an in-path ``.`` such as ``image.gif`` is untouched.
 _URL_TRAILING_PUNCT = "\"'()[]<>{}.,;:!?"
+
+# User agent used to crawl pasted URLs. Discord's own crawler uses ``Discordbot/2.0``;
+# matching it means pages serve their standard preview metadata (Open Graph / Twitter
+# Cards / oEmbed / Schema.org JSON-LD) rather than a JavaScript shell (``01_sources.md``
+# §5 unfurling). A beautified link like ``giphy.com/gifs/<code>`` resolves to an HTML
+# page whose *real* media is named in those tags.
+_CRAWLER_USER_AGENT = "Discordbot/2.0"
+
+# Max bytes of an HTML response scanned for embedded media before giving up. Social meta
+# tags live in <head>, so this is generous without paying for the whole page.
+_MAX_HTML_SCAN = 256 * 1024
+
+# <meta> attribute + value pairs.
+_META_TAG_RE = re.compile(r"<meta\b[^>]+>", re.IGNORECASE)
+_ATTR_RE = re.compile(r'\b(?:property|name)\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
+_CONTENT_RE = re.compile(r'\bcontent\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
+
+# Open Graph / Twitter Cards that name the media a page embeds (plus the oEmbed-style
+# ``twitter:player`` iframe). ``og:image``/``twitter:image`` carry the real file.
+_MEDIA_META_PREFIXES = (
+    "og:image",
+    "og:image:url",
+    "og:video",
+    "og:video:url",
+    "twitter:image",
+    "twitter:image:src",
+    "twitter:player",
+)
+
+# Schema.org JSON-LD fields that name an image/media, in nested/list forms.
+_LD_IMAGE_KEYS = ("image", "thumbnailUrl", "contentUrl", "url")
+_LD_BLOCK_RE = re.compile(
+    r"<script[^>]*type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+# Fallback: any in-body URL ending in a media extension. This is only a *candidate*
+# filter — every candidate is still sniffed, never trusted by extension
+# (``01_sources.md`` §5 gotcha).
+_MEDIA_URL_RE = re.compile(
+    r"https?://[^\s\"'>)]+\.(?:gif|png|jpe?g|webp|avif|mp4|m4v|mov|mkv|webm|flv|quicktime)"
+    r"(?:\?[^\s\"'>]*)?",
+    re.IGNORECASE,
+)
 
 
 async def collect_media(
@@ -240,14 +285,28 @@ async def _sniff_url(
     http,
     timeout: float,
     max_bytes: int,
+    _seen: Optional[set[str]] = None,
 ) -> Optional[MediaItem]:
-    """Fetch a pasted URL, sniff its content, and return a MediaItem if it is media."""
+    """Fetch a pasted URL, sniff its content, and return a MediaItem if it is media.
+
+    A beautified link such as ``giphy.com/gifs/<code>`` resolves to an HTML page, not the
+    media itself, so when the first bytes/content-type are not media we treat the response
+    as a page and mine it for the media it embeds (Open Graph / Twitter Cards / oEmbed /
+    Schema.org JSON-LD), sniffing each candidate's bytes (``01_sources.md`` §5).
+    """
     if _fetch_blocked(url):
         logger.debug("Fetch blocked: %s", url)
         return None
 
+    seen = _seen if _seen is not None else set()
+    seen.add(url)
+
     try:
-        async with http.get(url, timeout=_aiohttp_timeout(timeout)) as response:
+        async with http.get(
+            url,
+            timeout=_aiohttp_timeout(timeout),
+            headers={"User-Agent": _CRAWLER_USER_AGENT},
+        ) as response:
             if response.status != 200:
                 logger.debug("URL status %s: %s", response.status, url)
                 return None
@@ -255,9 +314,6 @@ async def _sniff_url(
             content_type = (
                 response.headers.get("Content-Type", "").split(";")[0].strip().lower()
             )
-            if content_type and content_type not in MEDIA_CONTENT_TYPES:
-                logger.debug("Content-Type reject (%s): %s", content_type, url)
-                return None
 
             # Sniff only enough of the first chunk to read the magic markers (this also lets
             # us reject non-media before downloading the rest). This first chunk is the
@@ -273,17 +329,33 @@ async def _sniff_url(
             sniffed_type = _magic_type(bytes(sniff))
             if sniffed_type is None and content_type:
                 sniffed_type = content_type
-            if sniffed_type not in MEDIA_CONTENT_TYPES:
-                logger.debug("Sniff reject (%s): %s", sniffed_type, url)
-                return None
 
-            # Grab the rest of the file (still capped) now that we know it is media, and
-            # join it to the sniff prefix so the bytes are the complete, un-truncated file.
-            rest = await _read_full(response, max_bytes - len(sniff))
-            if rest is None:
-                return None
-            data = bytes(sniff) + rest
-            return MediaItem(data=data, kind="url", url=url)
+            # Fast path: the response already IS the media. Content-Type and/or magic
+            # markers agree, so download the rest and return it (sniff the actual bytes,
+            # never the URL extension, ``01_sources.md`` §5).
+            if sniffed_type in MEDIA_CONTENT_TYPES:
+                rest = await _read_full(response, max_bytes - len(sniff))
+                if rest is None:
+                    return None
+                return MediaItem(data=bytes(sniff) + rest, kind="url", url=url)
+
+            # Not media as fetched. If it looks like an HTML page, mine it for the media it
+            # embeds and sniff those instead — a beautified/extension-less URL is exactly
+            # this case. Each candidate is re-guarded, re-tracked (via ``seen``), and
+            # re-sniffed; the first that is media wins.
+            if _looks_like_html(content_type, bytes(sniff)):
+                page = await _read_html_body(response, max_bytes)
+                for media_url in _extract_embedded_media(page, url, seen):
+                    item = await _sniff_url(
+                        media_url,
+                        http=http,
+                        timeout=timeout,
+                        max_bytes=max_bytes,
+                        _seen=seen,
+                    )
+                    if item is not None:
+                        return item
+            return None
     except Exception as exc:  # noqa: BLE001 - a bad/slow URL must not break the pass
         logger.warning("Failed to fetch URL %s: %s", url, exc)
         return None
@@ -298,6 +370,103 @@ async def _read_full(response, max_bytes: int) -> Optional[bytes]:
             return None
         chunks.extend(chunk)
     return bytes(chunks)
+
+
+async def _read_html_body(response, max_bytes: int) -> bytes:
+    """Read a bounded slice of an HTML response for embedded-media extraction.
+
+    Stops early once a media-bearing meta tag appears (they live in <head>), so a large
+    page is not fully downloaded just to find one ``og:image``. Capped by ``max_bytes``.
+    """
+    scanned = bytearray()
+    async for chunk in response.content.iter_chunked(64 * 1024):
+        scanned.extend(chunk)
+        if len(scanned) > 1024 and b"og:image" in scanned:
+            break
+        if len(scanned) >= min(_MAX_HTML_SCAN, max_bytes):
+            break
+    return bytes(scanned)
+
+
+def _looks_like_html(content_type: str, prefix: bytes) -> bool:
+    """Whether an otherwise-non-media response should be treated as a page to mine."""
+    if content_type == "text/html":
+        return True
+    if content_type:
+        # A known non-media content-type (text/plain, application/json, …) is not a page.
+        return False
+    # Unknown content-type: only a page if the bytes open like HTML.
+    trimmed = prefix.lstrip(b"< \t\r\n").lower()
+    return trimmed.startswith(b"<html") or trimmed.startswith(b"<!doctype")
+
+
+def _attr(tag: str, name: str) -> Optional[str]:
+    """Value of an HTML attribute (``attr="v"`` / ``attr='v'``) within a tag string."""
+    m = re.search(rf'{name}\s*=\s*["\']([^"\']+)["\']', tag, re.IGNORECASE)
+    return m.group(1).strip() if m else None
+
+
+def _extract_embedded_media(
+    html: bytes, source_url: str, seen: set[str]
+) -> list[str]:
+    """Pull candidate media URLs out of an HTML page, most-likely first.
+
+    Mirrors what Discord's crawler does when unfurling a link (``01_sources.md`` §5):
+    social meta tags (og:image/twitter:image/oEmbed) first, then Schema.org JSON-LD, then
+    a media-extension fallback. Deduplicated and excluding the source/already-tracked URL;
+    callers still sniff each candidate (``01_sources.md`` §5 gotcha — never trusted by
+    appearance).
+    """
+    candidates: list[str] = []
+    text = html.decode("utf-8", errors="replace")
+
+    # 1. Social meta tags (Open Graph + Twitter Cards).
+    for meta in _META_TAG_RE.findall(text):
+        tag_name = _attr(meta, "property") or _attr(meta, "name") or ""
+        if not any(tag_name == p or tag_name.startswith(p) for p in _MEDIA_META_PREFIXES):
+            continue
+        value = _attr(meta, "content")
+        if value and "://" in value:
+            candidates.append(value)
+
+    # 2. Schema.org JSON-LD image/media fields.
+    for block in _LD_BLOCK_RE.findall(text):
+        _collect_jsonld_images(json.loads(block), candidates)
+
+    # 3. Fallback: any in-body URL ending in a media extension.
+    candidates.extend(_MEDIA_URL_RE.findall(text))
+
+    seen.add(source_url)
+    return [c for c in dict.fromkeys(candidates) if c not in seen]
+
+
+def _collect_jsonld_images(obj, items: list[str]) -> None:
+    """Recurse a parsed JSON-LD blob, appending image/media URLs (list/nested forms)."""
+    if isinstance(obj, dict):
+        for key, val in obj.items():
+            if key.startswith("@"):  # skip @context/@type/@id boilerplate
+                continue
+            if key in _LD_IMAGE_KEYS:
+                _emit_media_urls(val, items)
+            elif isinstance(val, (dict, list)):
+                _collect_jsonld_images(val, items)
+    elif isinstance(obj, list):
+        for item in obj:
+            _collect_jsonld_images(item, items)
+
+
+def _emit_media_urls(value, items: list[str]) -> None:
+    """Append media URLs from a JSON-LD value that may be a str, list, or nested dict."""
+    if isinstance(value, str):
+        items.append(value)
+    elif isinstance(value, list):
+        for v in value:
+            _emit_media_urls(v, items)
+    elif isinstance(value, dict):
+        for key in _LD_IMAGE_KEYS:
+            if key in value:
+                _emit_media_urls(value[key], items)
+                return
 
 
 def _magic_type(data: bytes) -> Optional[str]:
