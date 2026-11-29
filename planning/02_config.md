@@ -89,7 +89,10 @@ def can_configure(guild: "Guild", member: Member, admin_roles: set[int]) -> bool
         return True
     if member.permissions_in(guild.primary_channel).manage_guild:
         return True
-    if any(guild.get_role(rid) is not None and member.roles_by_id(rid) for rid in admin_roles):
+    if any(
+        guild.get_role(rid) is not None and member.roles_by_id(rid)
+        for rid in admin_roles
+    ):
         return True
     return False
 ```

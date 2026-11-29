@@ -240,6 +240,11 @@ class SetupConfigView(discord.ui.LayoutView):
             self.log_channel.callback = self._on_log
         self.actions.callback = self._on_actions
 
+        # The instruction line is a top-level TextDisplay — a v2 message carries its text
+        # as components, never as message `content` (see `_instruction`). It renders above
+        # the settings; each selector shows its own label + description right above it.
+        self.add_item(discord.ui.TextDisplay(self._instruction()))
+
         # Each dropdown is grouped in a Container with its purpose (label + description) as
         # a TextDisplay right above it. The v2 message API only accepts container/layout
         # types at the top level, so every widget lives nested inside a Container/ActionRow.
@@ -362,21 +367,21 @@ class SetupConfigView(discord.ui.LayoutView):
         )
 
     def _instruction(self) -> str:
-        # The selectors carry their own label + description, so the message is just this
-        # instruction line (see `07_setup_view.md`). It must be plain **content**, not an
-        # embed: a v2 LayoutView sets MessageFlags.IS_COMPONENTS_V2, and Discord rejects an
-        # embed sent together with that flag (HTTP 400, error 50035).
-        return (
-            "Ewa Bot configuration\n\n"
-            "Edit the dropdowns below, then **Apply**. Only you can use this."
-        )
+        # The selectors carry their own label + description, so the message carries just
+        # this instruction line, rendered as a top-level TextDisplay (see
+        # `07_setup_view.md`). It must be a component, not message `content`: a v2
+        # LayoutView sets MessageFlags.IS_COMPONENTS_V2, and the API rejects `content`
+        # (and `embeds`) on such a message (HTTP 400, error 50035); TextDisplay is the
+        # documented replacement for message text.
+        return "Ewa Bot configuration\nEdit the dropdowns below, then **Apply**."
 
     async def _ack(self, interaction: discord.Interaction) -> None:
-        # Re-render in place so the toggled selector reflects the pick. The selectors are
-        # the only live display — the message stays a static instruction line. Plain
-        # content is required because a v2 view (IS_COMPONENTS_V2) forbids an embed.
+        # Re-render in place so the toggled selector reflects the pick. The instruction is
+        # a TextDisplay inside the view and the selectors are the only live display, so the
+        # message is re-sent with the view only — a v2 view carries its text as components,
+        # never as message `content` (see `_instruction`).
         self._sync_selects()
-        await interaction.response.edit_message(content=self._instruction(), view=self)
+        await interaction.response.edit_message(view=self)
 
     def _sync_selects(self) -> None:
         # Keep each widget's shown selection in sync with pending state. This fork
@@ -477,11 +482,15 @@ class SetupConfigView(discord.ui.LayoutView):
     async def _finish(
         self, interaction: discord.Interaction, embed: discord.Embed
     ) -> None:
-        # Terminal state: drop the view so the saved/cancelled message has no leftover
-        # selectors or buttons. (self.disable is set too, but view=None is what removes
-        # the components from the message — passing view=self would re-send them.)
-        self.disable = True
-        await interaction.response.edit_message(embed=embed, view=None)
+        # Terminal state. The original message carries the permanent v2 flag, so it can't
+        # be edited with an embed — a v2 message accepts only components. Ack with a fresh
+        # ephemeral embed, then discard the now-dead interactive view by deleting it.
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+        try:
+            if interaction.message is not None:
+                await interaction.message.delete()
+        except Exception:
+            pass
 
     def _summary_embed(self, config: GuildConfig) -> discord.Embed:
         admin_label = (
@@ -506,15 +515,15 @@ class SetupConfigView(discord.ui.LayoutView):
         )
 
     async def on_timeout(self) -> None:
-        self.disable = True
         try:
             if self._message is not None:
-                # Plain content, not an embed — a v2 view (IS_COMPONENTS_V2) forbids an
-                # embed sent alongside it. The view is left disabled in place.
-                await self._message.edit(
-                    content="Setup timed out — re-run `/setup` to edit settings.",
-                    view=self,
-                )
+                # Leave the view's components disabled in place (reply ephemeral is
+                # unreliable post-timeout). A v2 view carries its text as components, so we
+                # re-render the view with each interactive item disabled instead of editing.
+                for item in self.walk_children():
+                    if item.is_dispatchable():
+                        item.disabled = True
+                await self._message.edit(view=self)
         except Exception:
             pass
         await super().on_timeout()
@@ -540,9 +549,7 @@ async def setup(interaction: discord.Interaction) -> None:
     view = SetupConfigView(
         bot=bot, guild=guild, config=config, invoker_id=interaction.user.id
     )
-    message = await interaction.response.send_message(
-        content=view._instruction(), view=view, ephemeral=True
-    )
+    message = await interaction.response.send_message(view=view, ephemeral=True)
     view._message = message
 
 

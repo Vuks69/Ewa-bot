@@ -33,10 +33,12 @@ dropdowns, with **Cancel** and **Apply** buttons usable only by the invoker.
    contain a `Select`/`Button`/`TextInput`. So the per-setting block
    `Container(TextDisplay + Actionrow(select))` is schema-valid. `Label` (18) is
    modal-only and is **not** used in the message.
-* A v2 view (a `LayoutView`) sets `MessageFlags.IS_COMPONENTS_V2`, and Discord
-   rejects an `embed`/`embeds` sent together with that flag (HTTP 400, error 50035).
-   So the `/setup` message carries its instruction as plain **content**, never as an
-   embed — unlike every other message in this file, which uses an embed.
+* A v2 view (a `LayoutView`) sets `MessageFlags.IS_COMPONENTS_V2`, and Discord rejects
+   an `embed`/`embeds` **and** `content` sent together with that flag (HTTP 400, error
+   50035). `content` is forbidden too, not just `embeds`: a v2 message carries its text
+   as **components** only. So the message's text — the instruction, each selector's
+   purpose, and the terminal saved/cancelled state — is rendered as `TextDisplay`
+   components, never as message `content` or as an embed.
 * `discord.ui.Select` caps at **100 options**. A guild with more roles/channels than that
   cannot be edited through the dropdown; the individual setting commands are the fallback.
   A note appears in such a dropdown's disabled placeholder, pointing at the fallback command.
@@ -75,16 +77,26 @@ Two buttons on a second row: **Cancel** (`danger`, `custom_id="setup_cancel"`) a
   "This isn't your setup." and stop.
 * **Apply**: read each select's value(s), resolve ids via `guild.get_role` /
   `guild.get_channel`, validate (role/channel must exist), build `ActionFlags` from the
-  selected actions, save config. Edit the original message to a "Configuration saved."
-  embed with the view disabled. Admin/bypass are multi-select and store their pick as a
-  set of ints; an empty pick clears that set.
-* **Cancel**: edit the original message to a "Cancelled." embed with the view disabled.
+  selected actions, save config. Then _finish (see below) posts a "Configuration
+  saved." embed and deletes this message. Admin/bypass/actions are multi-select and
+  store their pick as a set of ints; an empty pick clears that set.
+* **Cancel**: _finish posts a "Cancelled." embed and deletes this message.
 * On each admin/bypass/actions change, the pending set is replaced with the current pick
-  (as integers). `_sync_selects()` then re-syncs every selector's shown selection to the
+  (as integers). `_sync_selects()` then calls _ack, which re-syncs every selector's shown selection to the
   pending state — via each option's `default` flag, because this fork serialises a select
-  from its **options**, not `values` (see the constraint note) — and the view re-renders in
-  place. Untouched dropdowns keep their seeded current value.
-* `on_timeout`: disable the view in place (reply ephemeral is unreliable post-timeout).
+  from its **options**, not `values` (see the constraint note) — and
+  re-renders in place with `interaction.response.edit_message(view=self)` (no
+  `content`, no embed), because this message carries its text as components.
+  Untouched dropdowns keep their seeded current value.
+* `on_timeout`: re-render the view in place with each interactive item disabled,
+  via `interaction.message.edit(view=self)`. Reply ephemeral is unreliable
+  post-timeout, and the message is a v2 view, so the disabled state is
+  carried by setting each dispatchable item disabled before re-rendering;
+  there is no message `content` to fall back on.
+* _finish(interaction, embed): the original message carries the permanent
+  `IS_COMPONENTS_V2` flag, so it cannot be edited with an embed (or `content`)
+  — a v2 message accepts only components. So _finish acks with a fresh ephemeral
+  embed and then deletes the now-dead interactive message.
 
 ### The >100-option note
 
@@ -97,17 +109,20 @@ line, so the note lives in the disabled selector's placeholder, not in the messa
 
 ### Message
 
-`interaction.response.send_message(content=SetupConfigView._instruction(),
-view=SetupConfigView(...), ephemeral=True)`. Because a v2 view sets
-`MessageFlags.IS_COMPONENTS_V2`, the message must carry the instruction as plain
-content, not an embed (see the constraint note). The content is a header line
-("Ewa Bot configuration") plus "Edit the dropdowns below, then **Apply**. Only you can
-use this." — the selectors carry the current selection (or, when unset, the
-placeholder describing what they control), so nothing is duplicated.
+`interaction.response.send_message(view=SetupConfigView(...), ephemeral=True)` —
+no `content`. The message's text is a top-level `TextDisplay` (the instruction
+line, via `_instruction()`), rendered as a component (see the constraint note;
+a v2 view accepts no `content` or `embeds`). The instruction is "Ewa Bot
+configuration\nEdit the dropdowns below, then **Apply**."
+— the selectors carry their own label + description and the current selection
+(or, when unset, a placeholder describing what they control), so nothing is
+duplicated.
 
 ## Validation
 
 * Command tree registers `setup` with no options.
-* In a guild, `/setup` sends the content + view; the invoker's Apply/Cancel mutate and
-  re-edit the message; a non-invoker's click is rejected.
+* In a guild, `/setup` sends the view (top-level instruction `TextDisplay` +
+  settings containers); the invoker's per-setting toggle re-renders in place via
+  `edit_message(view=self)`, Apply/Cancel post a fresh embed and delete the view,
+  and a non-invoker's click is rejected.
 * A guild with >100 roles shows the disabled admin/bypass dropdowns + note.
