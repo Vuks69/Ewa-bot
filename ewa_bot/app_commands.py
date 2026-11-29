@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import logging
-from typing import Optional
+from typing import Iterable, Optional
 
 import discord
 from discord import app_commands as ac
@@ -77,7 +77,7 @@ def _authorized(interaction: discord.Interaction) -> Optional[bool]:
     if guild is None or member is None:
         return None
     config = _bot(interaction).config_for(guild.id)
-    return can_configure(guild, member, config.admin_role_id)
+    return can_configure(guild, member, config.admin_roles)
 
 
 def _parse_actions(value: str) -> tuple[list[str], str]:
@@ -135,9 +135,15 @@ def _role_is_bot(role: discord.Role) -> bool:
 
 
 def _role_options(
-    guild: discord.Guild, current_id: Optional[int]
+    guild: discord.Guild, current_ids: Iterable[int]
 ) -> list[discord.SelectOption]:
-    """Role dropdown options: non-bot, non-``@everyone``, most significant first."""
+    """Role dropdown options: non-bot, non-``@everyone``, most significant first.
+
+    ``current_ids`` are pre-selected (``default=True``) for the admin/bypass multi-select
+    dropdowns. The option *list* is independent of the selection, so its length is the
+    "N available" figure used for the >100-option fallback note.
+    """
+    current_ids = set(current_ids)
     roles = [
         role for role in guild.roles if not _role_is_bot(role) and role.id != guild.id
     ]
@@ -147,7 +153,7 @@ def _role_options(
             label=role.name,
             value=str(role.id),
             description=f"@{role.name}",
-            default=current_id == role.id,
+            default=role.id in current_ids,
         )
         for role in roles
     ]
@@ -186,31 +192,16 @@ def _action_options(config: GuildConfig) -> list[discord.SelectOption]:
     ]
 
 
-def _field_body(
-    current_label: Optional[str], available: int, fallback: Optional[str]
-) -> str:
-    """Value for one setting's embed field, incl. the >100-option fallback note."""
-    body = f"Current: {current_label}" if current_label else "_Not set_"
-    if available > _MAX_SELECT_OPTIONS:
-        note = (
-            f"More than {available} available — set this with `{fallback}`."
-            if fallback
-            else f"More than {available} available."
-        )
-        body += f"\n\n⚠️ {note}"
-    else:
-        body += f"\n\n_{available} available."
-    return body
-
-
-class SetupConfigView(discord.ui.View):
+class SetupConfigView(discord.ui.LayoutView):
     """The ``/setup`` message: four dropdowns (admin role, bypass role, log channel,
     actions) plus Cancel/Apply, usable only by the invoker.
 
-    Each dropdown's value is captured on its own interaction (where ``interaction.data``
-    is valid) and stored as pending state; ``Apply`` commits it. Untouched dropdowns keep
-    their current value. A dropdown that would exceed the 100-option cap is rendered
-    disabled so the embed field's fallback note explains how to set it instead.
+    Each dropdown is wrapped in a ``Label`` so its purpose (and how to set it if the
+    dropdown is capped) shows right above it — the selectors carry their own description,
+    so the message need not repeat it. Each dropdown's value is captured on its own
+    interaction (where ``interaction.data`` is valid) and stored as pending state;
+    ``Apply`` commits it. Untouched dropdowns keep their current value. A dropdown that
+    would exceed the 100-option cap is rendered disabled.
     """
 
     def __init__(
@@ -223,14 +214,16 @@ class SetupConfigView(discord.ui.View):
         self._message: Optional[discord.Message] = None
 
         # Pending state, seeded with the current config so untouched dropdowns are no-ops.
-        self._admin_id = config.admin_role_id
+        self._admin_roles: set[int] = set(config.admin_roles)
         self._log_channel_id = config.log_channel_id
         self._bypass_roles: set[int] = set(config.bypass_roles)
         self._actions: set[str] = set(config.actions.enabled())
 
-        self.admin_role = self._role_select("Admin role", config.admin_role_id)
+        self.admin_role = self._role_select(
+            "Admin role", config.admin_roles, "/admin-role"
+        )
         self.bypass_role = self._role_select(
-            "Bypass role", next(iter(config.bypass_roles), None)
+            "Bypass role", config.bypass_roles, "/bypass-add"
         )
         self.log_channel = self._channel_select("Log channel", config.log_channel_id)
         self.actions = discord.ui.Select(
@@ -239,14 +232,6 @@ class SetupConfigView(discord.ui.View):
             min_values=0,
             max_values=len(ACTION_NAMES),
         )
-        for select in (
-            self.admin_role,
-            self.bypass_role,
-            self.log_channel,
-            self.actions,
-        ):
-            if select is not None:
-                self.add_item(select)
         if self.admin_role is not None:
             self.admin_role.callback = self._on_admin
         if self.bypass_role is not None:
@@ -254,6 +239,25 @@ class SetupConfigView(discord.ui.View):
         if self.log_channel is not None:
             self.log_channel.callback = self._on_log
         self.actions.callback = self._on_actions
+
+        # Each dropdown is wrapped in a Label so its purpose shows right above it. The
+        # description lives on the label (persistent), not on the message or placeholder.
+        self._add_labeled(
+            self.admin_role, "Admin role", "Roles that can configure this bot."
+        )
+        self._add_labeled(
+            self.bypass_role,
+            "Bypass role",
+            "Members with this role are never scanned.",
+        )
+        self._add_labeled(
+            self.log_channel,
+            "Log channel",
+            "Where the bot posts triggered-media logs.",
+        )
+        self._add_labeled(
+            self.actions, "Actions", "What the bot does when it flags media."
+        )
 
         cancel = discord.ui.Button(
             label="Cancel", style=discord.ButtonStyle.danger, custom_id="setup_cancel"
@@ -266,26 +270,42 @@ class SetupConfigView(discord.ui.View):
         apply.callback = self._on_button
         self.add_item(apply)
 
+    def _add_labeled(
+        self, select: Optional[discord.ui.Select], text: str, description: str
+    ) -> None:
+        # Skip silently when there is no dropdown to show (e.g. no roles in the guild).
+        if select is None:
+            return
+        self.add_item(
+            discord.ui.Label(text=text, description=description, component=select)
+        )
+
     def _role_select(
-        self, placeholder: str, current_id: Optional[int]
+        self,
+        placeholder: str,
+        current_ids: Iterable[int],
+        fallback: str,
     ) -> Optional[discord.ui.Select]:
-        options = _role_options(self.guild, current_id)
+        options = _role_options(self.guild, current_ids)
         if len(options) > _MAX_SELECT_OPTIONS:
-            current = self.guild.get_role(current_id)
-            if current is None:
+            # Too many roles for one dropdown: show the current selection as a disabled
+            # widget and point at the fallback command.
+            chosen = {str(i) for i in current_ids}
+            selected = [o for o in options if o.value in chosen]
+            if not selected:
                 return None
             return self._disabled(
-                placeholder,
-                [
-                    discord.SelectOption(
-                        label=current.name, value=str(current.id), default=True
-                    )
-                ],
+                f"More than {len(options)} — set with `{fallback}",
+                selected,
+                len(selected),
             )
         if not options:
             return None
         return discord.ui.Select(
-            placeholder=placeholder, options=options, min_values=1, max_values=1
+            placeholder=placeholder,
+            options=options,
+            min_values=0,
+            max_values=len(options),
         )
 
     def _channel_select(
@@ -305,6 +325,7 @@ class SetupConfigView(discord.ui.View):
                         default=True,
                     )
                 ],
+                1,
             )
         if not options:
             return None
@@ -314,82 +335,60 @@ class SetupConfigView(discord.ui.View):
 
     @staticmethod
     def _disabled(
-        placeholder: str, options: list[discord.SelectOption]
+        placeholder: str,
+        options: list[discord.SelectOption],
+        max_values: int,
     ) -> discord.ui.Select:
         return discord.ui.Select(
             placeholder=placeholder,
             options=options,
             min_values=0,
-            max_values=1,
+            max_values=max_values,
             disabled=True,
         )
 
-    def _pending_embed(self) -> discord.Embed:
-        admin = self.guild.get_role(self._admin_id)
-        admin_label = admin.name if admin is not None else None
-        bypass_label = next(
-            (
-                self.guild.get_role(rid).name
-                for rid in self._bypass_roles
-                if self.guild.get_role(rid) is not None
-            ),
-            None,
-        )
-        channel = self.guild.get_channel(self._log_channel_id)
-        log_label = channel.name if channel is not None else None
-        actions_label = ", ".join(sorted(self._actions)) or "none"
-        embed = discord.Embed(
+    def _instruction_embed(self) -> discord.Embed:
+        # The selectors themselves show the current selection; the message is just the
+        # instruction line (see `07_setup_view.md`).
+        return discord.Embed(
             title="Ewa Bot configuration",
-            description="Edit the settings, then **Apply**. Only you can use this.",
+            description="Edit the dropdowns below, then **Apply**. Only you can use this.",
             color=0x3AAFF3,
         )
-        embed.add_field(
-            name="Admin role",
-            value=_field_body(
-                admin_label,
-                len(_role_options(self.guild, self._admin_id)),
-                "/admin-role",
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="Bypass role",
-            value=_field_body(
-                bypass_label,
-                len(_role_options(self.guild, next(iter(self._bypass_roles), None))),
-                "/bypass-add",
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="Log channel",
-            value=_field_body(
-                log_label,
-                len(_channel_options(self.guild, self._log_channel_id)),
-                "/config-log",
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="Actions",
-            value=f"Current: {actions_label}\n\n_{len(ACTION_NAMES)} available.",
-            inline=False,
-        )
-        return embed
 
     async def _ack(self, interaction: discord.Interaction) -> None:
-        # Re-render in place so the pending values show; keeps the view alive.
-        await interaction.response.edit_message(embed=self._pending_embed(), view=self)
+        # Re-render in place so the toggled selector reflects the pick. The selectors are
+        # the only live display — the message stays a static instruction line.
+        self._sync_selects()
+        await interaction.response.edit_message(
+            embed=self._instruction_embed(), view=self
+        )
+
+    def _sync_selects(self) -> None:
+        # Keep each widget's shown selection in sync with pending state. This fork
+        # serialises a select from its options' ``default`` flags (not ``values``), so a
+        # toggle only re-renders correctly if the option defaults are updated too.
+        self._set_defaults(self.admin_role, {str(i) for i in self._admin_roles})
+        self._set_defaults(self.bypass_role, {str(i) for i in self._bypass_roles})
+        self._set_defaults(
+            self.log_channel,
+            {str(self._log_channel_id)} if self._log_channel_id is not None else set(),
+        )
+        self._set_defaults(self.actions, set(self._actions))
+
+    @staticmethod
+    def _set_defaults(select: discord.ui.Select, values: set[str]) -> None:
+        for option in select.options:
+            option.default = option.value in values
 
     async def _on_admin(self, interaction: discord.Interaction) -> None:
-        values = _option_values(interaction.data)
-        self._admin_id = int(values[0]) if values else None
+        # Multi-select: replace the pending set with the current pick (as ints).
+        self._admin_roles = {int(raw) for raw in _option_values(interaction.data)}
         await self._ack(interaction)
 
     async def _on_bypass(self, interaction: discord.Interaction) -> None:
-        # Accumulate: adding a bypass role only grows the set.
-        for raw in _option_values(interaction.data):
-            self._bypass_roles.add(int(raw))
+        # Multi-select toggle, like Actions: replace the pending set with the pick.
+        self._bypass_roles = {int(raw) for raw in _option_values(interaction.data)}
         await self._ack(interaction)
 
     async def _on_log(self, interaction: discord.Interaction) -> None:
@@ -414,10 +413,11 @@ class SetupConfigView(discord.ui.View):
 
     async def _on_apply(self, interaction: discord.Interaction) -> None:
         config = self.bot.config_for(self.guild.id)
-        if self._admin_id is not None and self.guild.get_role(self._admin_id) is None:
-            return await self._fail(
-                interaction, "That admin role does not exist in this guild."
-            )
+        for rid in self._admin_roles:
+            if self.guild.get_role(rid) is None:
+                return await self._fail(
+                    interaction, "An admin role does not exist in this guild."
+                )
         if (
             self._log_channel_id is not None
             and self.guild.get_channel(self._log_channel_id) is None
@@ -436,7 +436,7 @@ class SetupConfigView(discord.ui.View):
                 interaction, "Unknown action(s): " + ", ".join(sorted(invalid)) + "."
             )
 
-        config.admin_role_id = self._admin_id
+        config.admin_roles = set(self._admin_roles)
         config.log_channel_id = self._log_channel_id
         config.bypass_roles = set(self._bypass_roles)
         flags = ActionFlags()
@@ -470,12 +470,19 @@ class SetupConfigView(discord.ui.View):
         await interaction.response.edit_message(embed=embed, view=None)
 
     def _summary_embed(self, config: GuildConfig) -> discord.Embed:
-        admin = self.guild.get_role(config.admin_role_id)
+        admin_label = (
+            ", ".join(
+                f"<@&{rid}>"
+                for rid in sorted(config.admin_roles)
+                if self.guild.get_role(rid) is not None
+            )
+            or "none"
+        )
         return discord.Embed(
             title="Configuration saved",
             description="\n".join(
                 (
-                    f"Admin role: {admin.name if admin else 'none'}",
+                    f"Admin roles: {admin_label}",
                     f"Bypass roles: {len(config.bypass_roles)}",
                     f"Log channel: {'yes' if config.log_channel_id else 'none'}",
                     f"Actions: {', '.join(config.actions.enabled()) or 'none'}",
@@ -522,7 +529,7 @@ async def setup(interaction: discord.Interaction) -> None:
         bot=bot, guild=guild, config=config, invoker_id=interaction.user.id
     )
     message = await interaction.response.send_message(
-        embed=view._pending_embed(), view=view, ephemeral=True
+        embed=view._instruction_embed(), view=view, ephemeral=True
     )
     view._message = message
 
@@ -608,31 +615,61 @@ async def bypass_remove(interaction: discord.Interaction, role: discord.Role) ->
 
 @ac.command(
     name="admin-role",
-    description="Set or clear the role that may configure (null clears it).",
+    description="Add a role that may configure (clears the set with no argument).",
 )
 async def admin_role(
-    interaction: discord.Interaction, role: Optional[discord.Role]
+    interaction: discord.Interaction, role: Optional[discord.Role] = None
 ) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
             "You are not authorized to configure this guild.", ephemeral=True
         )
         return
-    if role and interaction.guild.get_role(role.id) is None:
+    bot = _bot(interaction)
+    config = bot.config_for(interaction.guild.id)
+    if role is None:
+        if not config.admin_roles:
+            await interaction.response.send_message(
+                "No admin roles to clear.", ephemeral=True
+            )
+            return
+        config.admin_roles = set()
+        bot.save_config(interaction.guild.id, config)
+        await interaction.response.send_message("Admin roles cleared.", ephemeral=True)
+        return
+    if interaction.guild.get_role(role.id) is None:
         await interaction.response.send_message(
             "That role does not exist in this guild.", ephemeral=True
         )
         return
+    config.admin_roles.add(role.id)
+    bot.save_config(interaction.guild.id, config)
+    await interaction.response.send_message(
+        f"<@&{role.id}> added to admin roles.", ephemeral=True
+    )
+
+
+@ac.command(
+    name="admin-remove", description="Remove a role from the set that may configure."
+)
+async def admin_remove(interaction: discord.Interaction, role: discord.Role) -> None:
+    if _authorized(interaction) is not True:
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
+        return
     bot = _bot(interaction)
     config = bot.config_for(interaction.guild.id)
-    config.admin_role_id = role.id if role else None
-    bot.save_config(interaction.guild.id, config)
-    if role:
+    if role.id not in config.admin_roles:
         await interaction.response.send_message(
-            f"Admin role updated to <@&{role.id}>.", ephemeral=True
+            f"<@&{role.id}> is not an admin role.", ephemeral=True
         )
-    else:
-        await interaction.response.send_message("Admin role cleared.", ephemeral=True)
+        return
+    config.admin_roles.discard(role.id)
+    bot.save_config(interaction.guild.id, config)
+    await interaction.response.send_message(
+        f"<@&{role.id}> removed from admin roles.", ephemeral=True
+    )
 
 
 @ac.command(name="enable", description="Enable scanning for this guild.")
@@ -673,7 +710,7 @@ async def status(interaction: discord.Interaction) -> None:
     fields = [
         f"Enabled: {config.enabled}",
         f"Log channel: {'none' if config.log_channel_id is None else f'<#{config.log_channel_id}>'}",
-        f"Admin role: {'none' if config.admin_role_id is None else f'<@&{config.admin_role_id}>'}",
+        f"Admin roles: {', '.join(f'<@&{rid}>' for rid in sorted(config.admin_roles)) or 'none'}",
         f"Actions: {', '.join(flags.enabled()) or 'none'}",
         f"Bypass roles: {len(config.bypass_roles)}",
         f"Overrides: {len(config.override)}",
@@ -1050,6 +1087,7 @@ def commands() -> list[ac.Command]:
         bypass_add,
         bypass_remove,
         admin_role,
+        admin_remove,
         enable,
         disable,
         status,
