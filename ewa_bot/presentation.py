@@ -15,7 +15,13 @@ from typing import Optional
 
 import discord
 
+from . import __version__
+
 logger = logging.getLogger(__name__)
+
+# Where the project lives, used by ``/info`` (``02_config.md`` §2).
+_REPO_URL = "https://github.com/Vuks69/Ewa-bot"
+_LICENSE_URL = f"{_REPO_URL}/blob/main/LICENSE"
 
 
 def trigger_embed() -> discord.Embed:
@@ -39,6 +45,26 @@ def ping_embed(*, latency: float) -> discord.Embed:
         description=f"Gateway heartbeat: **{value}**",
         color=0x2ECC71,
     )
+
+
+def info_embed() -> discord.Embed:
+    """Embed for the ``/info`` command: a condensed description, source, and license.
+
+    Non-ephemeral, so any server member can see it. The license link points at the
+    repository's LICENSE file; the footer carries the bot name and version.
+    """
+    return discord.Embed(
+        title="Ewa Bot",
+        description=(
+            "Scans Discord messages for photoepilepsy-triggering media using the "
+            "`epilepsy-warning` detection engine, then runs configured, "
+            "permission-gated moderation actions on a triggering verdict. "
+            "Detection is a safety aid, not a medical device.\n\n"
+            f"**Source code:** {_REPO_URL}\n"
+            f"**License:** [AGPLv3 or later]({_LICENSE_URL})"
+        ),
+        color=0x3AAFF3,
+    ).set_footer(text=f"Ewa-bot {__version__}")
 
 
 _LOG_FOOTER = (

@@ -1,8 +1,9 @@
 """Slash-command surface: configuration (``02_config.md`` §6). Report-fp is a staff-only
 button on the #mod-log embed (see :class:`ReportFalsePositiveView`), not a slash command.
 
-The ``ping`` command is a diagnostic: it reports the gateway heartbeat latency and is not
-gated by :func:`permissions.can_configure`.
+The ``ping`` and ``info`` commands are diagnostics: ``ping`` reports the gateway
+heartbeat latency and ``info`` explains the bot, both ungated by
+:func:`permissions.can_configure`.
 
 Slash commands are required here (not optional): they arrive via interactions and do
 *not* depend on ``MESSAGE_CONTENT``, so they pass Discord's verified privileged-intent
@@ -319,6 +320,17 @@ async def ping(interaction: discord.Interaction) -> None:
     # first heartbeat ack; ``ping_embed`` formats both cases.
     embed = presentation.ping_embed(latency=bot.latency)
     await interaction.response.send_message(embed=embed)
+
+
+@ac.command(
+    name="info",
+    description="Show what the bot is, where it lives, and how it's licensed.",
+)
+async def info(interaction: discord.Interaction) -> None:
+    from . import presentation
+
+    # Non-ephemeral and ungated: anyone can ask what the bot does.
+    await interaction.response.send_message(embed=presentation.info_embed())
 
 
 class ReportFalsePositiveView(discord.ui.View):
@@ -669,6 +681,7 @@ def commands() -> list[ac.Command]:
         disable,
         status,
         ping,
+        info,
         list_overrides,
         check_override,
         remove_override,
