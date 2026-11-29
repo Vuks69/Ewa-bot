@@ -307,7 +307,7 @@ async def status(interaction: discord.Interaction) -> None:
     fields = [
         f"Enabled: {config.enabled}",
         f"Log channel: {'none' if config.log_channel_id is None else f'<#{config.log_channel_id}>'}",
-        f"Admin role: {'none' if config.admin_role_id is None else f'<@{config.admin_role_id}>'}",
+        f"Admin role: {'none' if config.admin_role_id is None else f'<@&{config.admin_role_id}>'}",
         f"Actions: {', '.join(flags.enabled()) or 'none'}",
         f"Bypass roles: {len(config.bypass_roles)}",
         f"Overrides: {len(config.override)}",
