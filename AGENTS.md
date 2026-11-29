@@ -70,8 +70,8 @@ Short-circuit early to keep latency low:
 1. if message.is_bot() or message.is_webhook(): return
 2. if not config[guild].enabled: return
 3. if author in bypass_roles[guild]: return
-4. media = collect_media(message)               # attachments + sniffed pasted URLs
-5. verdicts = [await scan_media(m) for m in media]
+4. media = collect_media(message)               # attachments + sniffed pasted URLs (LAZY)
+5. verdicts = [await scan_media(m) for m in media]   # stop per URL at first trigger; never fetch the renditions after it
 6. if any triggering: run_actions(message, verdicts)   # permission-gated
 7. if telemetry_enabled: log_trigger(...)
 ```

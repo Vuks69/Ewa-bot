@@ -80,8 +80,8 @@ on_message(message):
   1. if message.is_bot() or message.is_webhook(): return
   2. if not config[guild].enabled: return
   3. if author in bypass_roles[guild]: return
-  4. media = collect_media(message)              # §5
-  5. verdicts = [await scan_media(m) for m in media]  # §6
+  4. media = collect_media(message)              # §5 (LAZY)
+  5. verdicts = [await scan_media(m) for m in media]  # §6; per pasted URL stop at first trigger — never fetch renditions after it
   6. if any triggering: run_actions(message, verdicts)   # 02_config.md §4-5
   7. if telemetry_enabled: log_trigger(...)      # 03_telemetry.md §5
 ```

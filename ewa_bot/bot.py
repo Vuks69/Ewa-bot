@@ -145,33 +145,57 @@ class EwaBot(commands.Bot):
             logger.debug("No HTTP session yet; skipping media for %s", message.id)
             return
 
-        # 2. Collect media (uploads + pasted URLs).
-        try:
-            items = await media_module.collect_media(
-                message,
-                http=self._http,
-                timeout=self._policy.download_timeout_seconds,
-                max_bytes=self._policy.max_bytes,
-            )
-        except Exception as exc:  # noqa: BLE001 - media collection must never break the loop
-            logger.warning("Media collection failed for %s: %s", message.id, exc)
-            return
-
-        # 3. Hash-first scan; keep only verdicts that should trigger actions. A single pasted
-        #    link can yield several media renditions (``01_sources.md`` §5); scan them in
-        #    order and stop at the first that triggers, so the renditions of one link count
-        #    as one trigger.
+        # 2. 3. Collect + scan media (uploads + pasted URLs), short-circuiting per pasted URL
+        #    so we never fetch renditions we will never analyze. A single pasted link can
+        #    yield several media renditions (``01_sources.md`` §5): scan them in order and
+        #    stop at the first that triggers, so the renditions of one link count as one
+        #    trigger. Direct uploads are one fetch each (no fan-out).
         triggering: list[MediaVerdict] = []
         triggered_sources: set[str] = set()
-        for item in items:
-            source = item.source_url
-            if source is not None and source in triggered_sources:
+
+        # Direct uploads: one fetch each, no candidate fan-out.
+        for attachment in message.attachments:
+            try:
+                data = await media_module._fetch_attachment(
+                    attachment,
+                    timeout=self._policy.download_timeout_seconds,
+                    max_bytes=self._policy.max_bytes,
+                )
+            except Exception as exc:  # noqa: BLE001 - a bad attachment must not break the pass
+                logger.warning("Failed to read attachment for %s: %s", message.id, exc)
+                data = None
+            if data is None:
                 continue
-            verdict = await self._scan_one(item, config, message.guild.id)
+            verdict = await self._scan_one(
+                MediaItem(
+                    data=data, kind="upload", filename=attachment.filename
+                ),
+                config,
+                message.guild.id,
+            )
             if verdict.triggering or verdict.matched_cache:
-                if source is not None:
-                    triggered_sources.add(source)
                 triggering.append(verdict)
+
+        # Pasted URLs: consume candidates lazily and stop fetching a URL's renditions once it
+        # triggers (so a triggering link never pays for the renditions after its own).
+        for url in media_module._extract_urls(message.content):
+            try:
+                async for item in media_module._sniff_url(
+                    url,
+                    http=self._http,
+                    timeout=self._policy.download_timeout_seconds,
+                    max_bytes=self._policy.max_bytes,
+                ):
+                    item.source_url = url
+                    if item.source_url in triggered_sources:
+                        continue
+                    verdict = await self._scan_one(item, config, message.guild.id)
+                    if verdict.triggering or verdict.matched_cache:
+                        triggered_sources.add(item.source_url)
+                        triggering.append(verdict)
+                        break  # stop fetching this link's remaining renditions
+            except Exception as exc:  # noqa: BLE001 - a bad URL must not break the pass
+                logger.warning("Failed to scan URL %s: %s", message.id, exc)
 
         # 4. 5. Run actions and log — act before any rate-limit concerns (same pass).
         for verdict in triggering:

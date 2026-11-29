@@ -174,31 +174,33 @@ async def collect_media(
     http,
     timeout: float = 10.0,
     max_bytes: int = 25 * 1024 * 1024,
-) -> list[MediaItem]:
-    """Collect every scannable media input on a message.
+):
+    """Async generator yielding every scannable media input on a message.
 
-    Direct uploads are always collected; pasted URLs are sniffed and only returned when
-    the fetched bytes look like media. Failures are logged and skipped, never fatal.
+    Direct uploads are always yielded (one item each); pasted URLs are sniffed and their
+    media yielded only when the fetched bytes look like media. Failures are logged and
+    skipped, never fatal.
+
+    Pasted-URL media are yielded lazily (via :func:`_sniff_url`): a consumer can stop at the
+    first trigger without fetching the renditions it will never analyze. Callers that need
+    every item (e.g. override lookups) materialize the whole generator; the scanning pipeline
+    consumes it lazily.
     """
-    items: list[MediaItem] = []
-
     for attachment in message.attachments:
         fetched = await _fetch_attachment(
             attachment, timeout=timeout, max_bytes=max_bytes
         )
         if fetched is not None:
-            items.append(
-                MediaItem(data=fetched, kind="upload", filename=attachment.filename)
+            yield MediaItem(
+                data=fetched, kind="upload", filename=attachment.filename
             )
 
     for url in _extract_urls(message.content):
-        for item in await _sniff_url(
+        async for item in _sniff_url(
             url, http=http, timeout=timeout, max_bytes=max_bytes
         ):
             item.source_url = url
-            items.append(item)
-
-    return items
+            yield item
 
 
 async def _fetch_attachment(
@@ -313,20 +315,24 @@ async def _sniff_url(
     timeout: float,
     max_bytes: int,
     _seen: Optional[set[str]] = None,
-) -> list[MediaItem]:
-    """Fetch a pasted URL and return the media it yields, in document order.
+):
+    """Async generator yielding the media a pasted URL yields, in document order.
 
-    Returns an empty list when the URL is blocked, is not media, or fails. A beautified
-    link such as ``giphy.com/gifs/<code>`` resolves to an HTML page, not the media itself,
-    so when the first bytes/content-type are not media we treat the response as a page and
-    mine it for the media it embeds (Open Graph / Twitter Cards / oEmbed / Schema.org
-    JSON-LD), recursively sniffing each candidate (``01_sources.md`` §5). Because a page
-    advertises a social-cover thumbnail first that does *not* trigger, the set of candidates
-    is bounded (:func:`_mine_page`) and the bot scans them until one actually triggers.
+    Yields nothing when the URL is blocked, is not media, or fails. A beautified link such
+    as ``giphy.com/gifs/<code>`` resolves to an HTML page, not the media itself, so when the
+    first bytes/content-type are not media we treat the response as a page and mine it for
+    the media it embeds (Open Graph / Twitter Cards / oEmbed / Schema.org JSON-LD),
+    recursively sniffing each candidate (``01_sources.md`` §5).
+
+    This is a generator on purpose: a page advertises a social-cover thumbnail first that
+    does *not* trigger, while the real content is a later rendition. The caller consumes the
+    items and stops at the first that triggers, so the fetches are lazy — a consumer that
+    breaks after the first trigger never fetches the renditions it will never analyze
+    (:func:`_mine_page` fetches candidates one at a time).
     """
     if _fetch_blocked(url):
         logger.debug("Fetch blocked: %s", url)
-        return []
+        return
 
     seen = _seen if _seen is not None else set()
     seen.add(url)
@@ -339,7 +345,7 @@ async def _sniff_url(
         ) as response:
             if response.status != 200:
                 logger.debug("URL status %s: %s", response.status, url)
-                return []
+                return
 
             content_type = (
                 response.headers.get("Content-Type", "").split(";")[0].strip().lower()
@@ -363,25 +369,31 @@ async def _sniff_url(
                 sniffed_type = content_type
 
             # Fast path: the response already IS the media. Content-Type and/or magic
-            # markers agree, so download the rest and return it (sniff the actual bytes,
+            # markers agree, so download the rest and yield it (sniff the actual bytes,
             # never the URL extension, ``01_sources.md`` §5).
             if sniffed_type in MEDIA_CONTENT_TYPES:
                 rest = await _read_full(response, max_bytes - len(sniff))
                 if rest is None:
-                    return []
-                return [MediaItem(data=bytes(sniff) + rest, kind="url", url=url)]
+                    return
+                yield MediaItem(data=bytes(sniff) + rest, kind="url", url=url)
+                return
 
             # Not media as fetched. If it looks like an HTML page, mine it for the media it
             # embeds and sniff those instead — a beautified/extension-less URL is exactly
             # this case. Each candidate is re-guarded, re-tracked (via ``seen``), and
-            # re-sniffed.
+            # re-sniffed; yielding lazily lets a caller stop before the renditions it will
+            # never analyze.
             if _looks_like_html(content_type, bytes(sniff)):
                 page = await _read_html_body(response, max_bytes)
-                return await _mine_page(page, url, seen, http, timeout, max_bytes)
-            return []
+                async for item in _mine_page(
+                    page, url, seen, http, timeout, max_bytes
+                ):
+                    yield item
+                return
+            return
     except Exception as exc:  # noqa: BLE001 - a bad/slow URL must not break the pass
         logger.warning("Failed to fetch URL %s: %s", url, exc)
-        return []
+        return
 
 
 async def _mine_page(
@@ -391,28 +403,27 @@ async def _mine_page(
     http,
     timeout: float,
     max_bytes: int,
-) -> list[MediaItem]:
-    """Collect the media an embed page yields, bounded by ``_MAX_MEDIA_CANDIDATES``.
+):
+    """Async generator yielding the media an embed page yields, one at a time.
 
     Candidates come in document order (hero preload first, then og/:twitter meta, then a
-    media-extension fallback). Each is re-sniffed via :func:`_sniff_url` — which also
-    handles oEmbed-style ``twitter:player`` iframes and any nested page — and the set is
-    deduplicated across the walk via ``seen``.
+    media-extension fallback), bounded by ``_MAX_MEDIA_CANDIDATES``. Each is re-sniffed via
+    :func:`_sniff_url` — which also handles oEmbed-style ``twitter:player`` iframes and any
+    nested page — and the set is deduplicated across the walk via ``seen``. Fetching each
+    candidate lazily is what lets a caller stop at the first trigger without fetching the
+    renditions it would never analyze (``01_sources.md`` §5).
     """
-    items: list[MediaItem] = []
+    count = 0
     for media_url in _extract_embedded_media(page, source_url, seen):
-        if len(items) >= _MAX_MEDIA_CANDIDATES:
+        if count >= _MAX_MEDIA_CANDIDATES:
             break
-        items.extend(
-            await _sniff_url(
-                media_url,
-                http=http,
-                timeout=timeout,
-                max_bytes=max_bytes,
-                _seen=seen,
-            )
-        )
-    return items
+        async for item in _sniff_url(
+            media_url, http=http, timeout=timeout, max_bytes=max_bytes, _seen=seen
+        ):
+            yield item
+            count += 1
+            if count >= _MAX_MEDIA_CANDIDATES:
+                break
 
 
 async def _read_full(response, max_bytes: int) -> Optional[bytes]:

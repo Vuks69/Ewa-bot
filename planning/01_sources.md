@@ -352,9 +352,14 @@ yet it *is* media. Two things make detection work:
   appearance). Candidates are re-guarded (SSRF) and de-duplicated across the walk; the
   first that sniffs as media wins — the set is bounded (`_MAX_MEDIA_CANDIDATES`): a page
   advertises a social-cover thumbnail first that does *not* trigger, while the real content
-  is a later rendition, so gather several and let the bot scan them in order, stopping at
-  the first that actually triggers (renditions of one pasted link count as one trigger,
-  reported once via `source_url`). The media host itself (e.g. `media*.giphy.com`) is
+  is a later rendition. Fetching is **lazy** (`_sniff_url` and `_mine_page` are async
+  generators that yield one candidate at a time): the bot consumes candidates and breaks at
+  the first that triggers, so a triggering link **never fetches** the renditions that come
+  after its own — only the HTML crawl plus the media needed to reach that first trigger are
+  downloaded. Without this, every beautified link paid for all ~12 candidate fetches even
+  though it stopped at candidate 1 (1.6s -> 0.6s observed on a giphy embed page).
+  renditions of one pasted link count as one trigger, reported once via `source_url`. The
+  media host itself (e.g. `media*.giphy.com`) is
   served directly with a media `Content-Type`, so no further page mining is needed. The
   media-extension **fallback** is deliberately conservative: it skips obvious site chrome
   (`/static/`, `favicon`, `apple-touch-icon`, `/icons/`, `.ico`) so a page logo, favicon,
