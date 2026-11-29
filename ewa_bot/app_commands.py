@@ -519,7 +519,7 @@ async def setup(interaction: discord.Interaction) -> None:
         bot=bot, guild=guild, config=config, invoker_id=interaction.user.id
     )
     message = await interaction.response.send_message(
-        embed=view._pending_embed(), view=view
+        embed=view._pending_embed(), view=view, ephemeral=True
     )
     view._message = message
 
