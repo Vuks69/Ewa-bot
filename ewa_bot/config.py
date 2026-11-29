@@ -5,12 +5,12 @@ gets default settings (enabled, no actions) and scans nothing until an admin con
 it. Writes are atomic (temp file + ``os.replace``) so a killed container cannot corrupt
 config.
 
-JSON schema (version 1):
+JSON schema (version 2):
 
     {
-      "schema_version": 1,
+      "schema_version": 2,
       "enabled": true,
-      "admin_role_id": null,
+      "admin_roles": [111111111111111111, 222222222222222222],
       "bypass_roles": [111111111111111111],
       "log_channel_id": 333333333333333333,
       "override": ["<hex>", "..."],
@@ -33,7 +33,7 @@ from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 CONFIG_DIRNAME = "config"
 
 
@@ -78,7 +78,7 @@ class GuildConfig:
 
     enabled: bool = True
     log_channel_id: Optional[int] = None
-    admin_role_id: Optional[int] = None
+    admin_roles: set[int] = field(default_factory=set)
     bypass_roles: set[int] = field(default_factory=set)
     override: set[str] = field(default_factory=set)
     actions: ActionFlags = field(default_factory=ActionFlags)
@@ -87,7 +87,7 @@ class GuildConfig:
         data: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
             "enabled": self.enabled,
-            "admin_role_id": self.admin_role_id,
+            "admin_roles": sorted(self.admin_roles),
             "bypass_roles": sorted(self.bypass_roles),
             "log_channel_id": self.log_channel_id,
             "override": sorted(self.override),
@@ -106,10 +106,18 @@ class GuildConfig:
             kick=bool(actions_raw.get("kick", False)),
             ban=bool(actions_raw.get("ban", False)),
         )
+        # Migration: schema v1 stored a single ``admin_role_id``; v2 stores
+        # ``admin_roles``. Preserve a v1 admin role so an on-disk config survives the
+        # field rename.
+        admin_ids = _as_ids(data.get("admin_roles"))
+        if not admin_ids:
+            legacy = _as_id(data.get("admin_role_id"))
+            if legacy is not None:
+                admin_ids = [legacy]
         return cls(
             enabled=bool(data.get("enabled", True)),
             log_channel_id=_as_id(data.get("log_channel_id")),
-            admin_role_id=_as_id(data.get("admin_role_id")),
+            admin_roles={i for i in admin_ids},
             bypass_roles={i for i in _as_ids(data.get("bypass_roles"))},
             override={h.strip().lower() for h in data.get("override", []) if h},
             actions=actions,

@@ -32,17 +32,21 @@ logger = logging.getLogger(__name__)
 # --- config access -------------------------------------------------------
 
 
-def can_configure(guild: Guild, member: Member, admin_role_id: Optional[int]) -> bool:
-    """Whether ``member`` may run configuration commands (``02_config.md`` §3)."""
+def can_configure(
+    guild: Guild, member: Member, admin_role_ids: Optional[set[int]]
+) -> bool:
+    """Whether ``member`` may run configuration commands (``02_config.md`` §3).
+
+    A member is authorized if they hold Administrator or MANAGE_GUILD, or if they hold
+    **any** of the configured admin roles.
+    """
     if member.bot:
         return False
     permissions = member.guild_permissions
     if permissions.administrator or permissions.manage_guild:
         return True
-    if (
-        admin_role_id is not None
-        and _member_has_role(member, admin_role_id)
-        and guild.get_role(admin_role_id) is not None
+    if admin_role_ids and any(
+        _member_has_role(member, role_id) for role_id in admin_role_ids
     ):
         return True
     return False

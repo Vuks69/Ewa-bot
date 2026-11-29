@@ -22,14 +22,14 @@ Verified as of: 2026-11-22.
 
 ## 2. Per-guild JSON schema
 
-Current schema version is **1**. Include a `schema_version` field so future migrations
+Current schema version is **2**. Include a `schema_version` field so future migrations
 are safe. All Discord IDs are **snowflakes (64-bit)**.
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "enabled": true,
-  "admin_role_id": null,
+  "admin_roles": [111111111111111111, 222222222222222222],
   "bypass_roles": [111111111111111111, 222222222222222222],
   "log_channel_id": 333333333333333333,
   "actions": {
@@ -48,7 +48,7 @@ are safe. All Discord IDs are **snowflakes (64-bit)**.
 | ---------------- | ----------------- | -------- | ------- | ------- |
 | `schema_version` | int               | yes      | 1       | Schema revision for forward-compatible migrations. |
 | `enabled`        | bool              | no       | `true`  | Toggle scanning for the guild without wiping config. |
-| `admin_role_id`  | int \| null       | no       | `null`  | Optional role that may also configure. `null` → fall back to Administrator / MANAGE_GUILD. |
+| `admin_roles`    | int[]             | no       | `[]`    | Role IDs that may also configure this guild. A member holding **any** of them is authorized (see `02_config.md` §3). `[]` → fall back to Administrator / MANAGE_GUILD. |
 | `bypass_roles`   | int[]             | no       | `[]`    | Role IDs whose members are scanned by no one (bypass filter). |
 | `log_channel_id` | int \| null       | no       | `null`  | Where triggers are logged. `null` → log in-channel if configured. |
 | `actions`        | object of bools   | no       | all false | Any subset enabled = the actions run on a trigger. See §4. |
@@ -72,30 +72,33 @@ Python; document that external readers need big-int support.
 A user may run config/bypass commands if **all** of:
 - they are a real member (not a bot/webhook), and
 - they are authorized: **Administrator** OR **MANAGE_GUILD** permission, OR they hold
-  `admin_role_id` (if set), and
-- (if `admin_role_id` is set) that role exists in the guild.
+  **any** of the roles in `admin_roles` (a set), and
+- every id in `admin_roles` exists in the guild.
 
-`→ decision`: implement as a helper `can_configure(member) -> bool`:
+`→ decision`: implement as a helper `can_configure(guild, member, admin_roles) -> bool`
+(`ewa_bot/permissions.py`):
 
 ```python
 from discord import Member
 
 
-def can_configure(guild: "Guild", member: Member) -> bool:
+def can_configure(guild: "Guild", member: Member, admin_roles: set[int]) -> bool:
     if member.is_gateway_bot():
         return False  # never trust bots/webhooks to configure
     if member.admin:
         return True
     if member.permissions_in(guild.primary_channel).manage_guild:
         return True
-    if guild.settings.admin_role_id:
-        return guild.settings.member_has_role(member, guild.settings.admin_role_id)
+    if any(guild.get_role(rid) is not None and member.roles_by_id(rid) for rid in admin_roles):
+        return True
     return False
 ```
 
-`→ decision`: **validate the configured `admin_role_id` exists before saving**; reject
+`→ decision`: **validate the configured `admin_roles` ids exist before saving**; reject
 unknown role IDs so a typo silently disables the "role can configure" path instead of
-failing later.
+failing later. Multiple admin roles are additive — a member holding any one of them is
+authorized. The `/setup` admin dropdown and the `/admin-role` (add) / `/admin-remove`
+commands keep the set in sync.
 
 ⚠ gotcha: `member.admin` is the raw Administrator bit and is **not** affected by role
 hierarchy — a low-role admin is still an admin. Combined with `manage_guild`, these are
@@ -180,11 +183,11 @@ async def setup(interaction: discord.Interaction):
 
 Recommended commands (all gated by `can_configure`, unless noted):
 
-- `ewa setup` — set log channel, action flags, a bypass role, and admin role in one go.
+- `ewa setup` — set log channel, action flags, bypass roles, and admin roles in one go.
 - `ewa config log <#channel>` — set/clear the log channel.
 - `ewa config actions <delete,send_warning,send_warning_private,mute,kick>` — set the enabled action subset.
-- `ewa bypass add <role>` / `ewa bypass remove <role>` — edit `bypass_roles`.
-- `ewa admin-role <role|null>` — set/clear the configurable admin role (validate exists).
+- `ewa bypass add <role>` / `ewa bypass remove <role>` — edit `bypass_roles` (add/remove; can also be toggled in `/setup`).
+- `ewa admin-role [<role>]` — add a role to the `admin_roles` set; with no argument, clears it. `ewa admin-remove <role>` removes one (validate exists).
 - `ewa enable` / `ewa disable` — toggle `enabled`.
 - `ewa status` — show the current per-guild config.
 - `ewa list-overrides` — list this guild's overrides, paginated (◀/▶ buttons + page select). Gated.
@@ -210,11 +213,17 @@ commit step, no staging.
   until configured.
 - **Atomic writes:** write to a temp file and `os.replace` over the target so a crash
   mid-write cannot corrupt config. (Good hygiene for a container that may be killed.)
-- **Validation on save:** reject unknown `admin_role_id`/role references if resolvable;
+- **Validation on save:** reject unknown `admin_roles`/role references if resolvable;
   coerce IDs to int; bump `schema_version` only under an explicit migration.
 
 `→ decision`: no database, no migration tooling — a single guarded `upgrade_schema`
 function is enough if a later schema version appears.
+
+**Migration v1 → v2 (`GuildConfig.from_dict`):** v1 stored a single `admin_role_id`; v2
+stores `admin_roles` (a set) to support multiple admin roles. On load, if `admin_roles`
+is absent but a legacy `admin_role_id` is present, lift that single value into `admin_roles`.
+Existing on-disk v1 configs therefore survive the field rename with their admin role intact.
+`schema_version` is only bumped when the new field is first written on save.
 
 ---
 
