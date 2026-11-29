@@ -191,9 +191,7 @@ async def collect_media(
             attachment, timeout=timeout, max_bytes=max_bytes
         )
         if fetched is not None:
-            yield MediaItem(
-                data=fetched, kind="upload", filename=attachment.filename
-            )
+            yield MediaItem(data=fetched, kind="upload", filename=attachment.filename)
 
     for url in _extract_urls(message.content):
         async for item in _sniff_url(
@@ -385,9 +383,7 @@ async def _sniff_url(
             # never analyze.
             if _looks_like_html(content_type, bytes(sniff)):
                 page = await _read_html_body(response, max_bytes)
-                async for item in _mine_page(
-                    page, url, seen, http, timeout, max_bytes
-                ):
+                async for item in _mine_page(page, url, seen, http, timeout, max_bytes):
                     yield item
                 return
             return
@@ -487,9 +483,7 @@ def _extract_hero_preloads(text: str) -> list[str]:
     return heroes
 
 
-def _extract_embedded_media(
-    html: bytes, source_url: str, seen: set[str]
-) -> list[str]:
+def _extract_embedded_media(html: bytes, source_url: str, seen: set[str]) -> list[str]:
     """Pull candidate media URLs out of an HTML page, most-likely first.
 
     Mirrors what Discord's crawler does when unfurling a link (``01_sources.md`` §5):
@@ -512,7 +506,9 @@ def _extract_embedded_media(
     # 1. Social meta tags (Open Graph + Twitter Cards).
     for meta in _META_TAG_RE.findall(text):
         tag_name = _attr(meta, "property") or _attr(meta, "name") or ""
-        if not any(tag_name == p or tag_name.startswith(p) for p in _MEDIA_META_PREFIXES):
+        if not any(
+            tag_name == p or tag_name.startswith(p) for p in _MEDIA_META_PREFIXES
+        ):
             continue
         value = _attr(meta, "content")
         if value and "://" in value:

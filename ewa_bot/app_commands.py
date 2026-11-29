@@ -554,7 +554,12 @@ async def _resolve_media_digests(
         if data is None:
             return []
         return [(media_hash(data), attachment.filename or "attachment")]
-    items = [item async for item in media_module.collect_media(interaction.message, http=bot._http)]
+    items = [
+        item
+        async for item in media_module.collect_media(
+            interaction.message, http=bot._http
+        )
+    ]
     return [(media_hash(item.data), item.source()) for item in items]
 
 

@@ -167,9 +167,7 @@ class EwaBot(commands.Bot):
             if data is None:
                 continue
             verdict = await self._scan_one(
-                MediaItem(
-                    data=data, kind="upload", filename=attachment.filename
-                ),
+                MediaItem(data=data, kind="upload", filename=attachment.filename),
                 config,
                 message.guild.id,
             )
