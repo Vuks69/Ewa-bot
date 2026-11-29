@@ -57,13 +57,14 @@ top-level `Actionrow`.
 1. **Admin role** — `TextDisplay` ("**Admin role**\nRoles that can configure this bot.") +
    multi-select `Select` (`min_values=0`, `max_values=<#options>`) so a guild can have
    several admin roles. Pre-selects the current `admin_roles` set. Fallback:
-   `/admin-role` (add a role; clears the set with no argument) and `/admin-remove`.
+   `/config admin add` (add a role; clears the set with no argument) and
+`/config admin remove`.
 2. **Bypass role** — `TextDisplay` ("**Bypass role**\nMembers with this role are never
    scanned.") + multi-select `Select`, toggling membership of the bypass set. Fallback:
-   `/bypass-add` / `/bypass-remove`.
+   `/config bypass add` / `/config bypass remove`.
 3. **Log channel** — `TextDisplay` ("**Log channel**\nWhere the bot posts triggered-media
    logs.") + `Select`, `max_values=1`, options from `guild.text_channels` (threads
-   excluded). Fallback: `/config-log`.
+   excluded). Fallback: `/config log set` / `/config log clear`.
 4. **Actions** — `TextDisplay` ("**Actions**\nWhat the bot does when it flags media.") +
    multi-select `Select` (`min_values=0`, `max_values=len(ACTION_NAMES)`, options from
    `ACTION_NAMES`, pre-selected for every action currently enabled. Always <= 6 options.
@@ -103,7 +104,7 @@ Two buttons on a second row: **Cancel** (`danger`, `custom_id="setup_cancel"`) a
 If a dropdown's option list exceeds 100, that dropdown is rendered **disabled** with
 the current selection shown and a placeholder that says so. The note reads exactly as
 ``More than <N> — set with ` <fallback>` `` — e.g. "More than 105 — set with
-`/admin-role`", or ``/bypass-add`` / ``/bypass-remove``. It appears only when there
+`/config admin`", or ``/config bypass`` / ``/config bypass remove``. It appears only when there
 is a valid current selection to show; the message itself stays a single instruction
 line, so the note lives in the disabled selector's placeholder, not in the message.
 

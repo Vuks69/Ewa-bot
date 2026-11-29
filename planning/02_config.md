@@ -100,8 +100,8 @@ def can_configure(guild: "Guild", member: Member, admin_roles: set[int]) -> bool
 `→ decision`: **validate the configured `admin_roles` ids exist before saving**; reject
 unknown role IDs so a typo silently disables the "role can configure" path instead of
 failing later. Multiple admin roles are additive — a member holding any one of them is
-authorized. The `/setup` admin dropdown and the `/admin-role` (add) / `/admin-remove`
-commands keep the set in sync.
+authorized. The `/setup` admin dropdown and the `/config admin add` / `/config admin
+remove` commands keep the set in sync.
 
 ⚠ gotcha: `member.admin` is the raw Administrator bit and is **not** affected by role
 hierarchy — a low-role admin is still an admin. Combined with `manage_guild`, these are
@@ -184,18 +184,36 @@ async def setup(interaction: discord.Interaction):
     ...
 ```
 
-Recommended commands (all gated by `can_configure`, unless noted):
+Recommended commands (all gated by `can_configure`, unless noted). Everything
+configuration-related lives under a single `/config` command group with subcommand groups
+(`log` / `admin` / `bypass` / `actions` / `scan`) and two direct subcommands (`setup`,
+`show`). The tree is registered as one top-level command; Discord discovers the
+subcommands from the group.
 
-- `ewa setup` — set log channel, action flags, bypass roles, and admin roles in one go.
-- `ewa config log <#channel>` — set/clear the log channel.
-- `ewa config actions <delete,send_warning,send_warning_private,mute,kick>` — set the enabled action subset.
-- `ewa bypass add <role>` / `ewa bypass remove <role>` — edit `bypass_roles` (add/remove; can also be toggled in `/setup`).
-- `ewa admin-role [<role>]` — add a role to the `admin_roles` set; with no argument, clears it. `ewa admin-remove <role>` removes one (validate exists).
-- `ewa enable` / `ewa disable` — toggle `enabled`.
-- `ewa status` — show the current per-guild config.
-- `ewa list-overrides` — list this guild's overrides, paginated (◀/▶ buttons + page select). Gated.
-- `ewa check-override [--hash <hex>] [--url <url>] [--attachment <media>]` — check whether a hash, a URL, or an attachment is overridden. If none is given, the media in the replied-to message is checked. Permissive.
-- `ewa remove-override [--hash <hex>] [--url <url>] [--attachment <media>]` — remove an override by hash, URL, or attachment; or, if none is given, by the media in the replied-to message. Gated.
+- `/config setup` — Open the settings editor (four dropdowns + Apply): sets the log
+  channel, action flags, bypass roles, and admin roles in one go.
+- `/config show` — Show the current per-guild config.
+- `/config log set <#channel>` / `/config log clear` — set or clear the log channel
+  (replaces the old `config-log`).
+- `/config admin add [<role>]` — add a role to the `admin_roles` set; with no argument,
+  clears it. `/config admin remove <role>` removes one (validate exists). (Replaces
+  `admin-role` / `admin-remove`.)
+- `/config bypass add <role>` / `/config bypass remove <role>` — edit `bypass_roles`
+  (add/remove; can also be toggled in `/config setup`). (Replaces `bypass-add` /
+  `bypass-remove`.)
+- `/config actions add <delete,send_warning,...>` / `/config actions remove <...>` — add
+  to / remove from the enabled action subset (mutate the current set; the old
+  `config-actions` replaced the whole set).
+- `/config scan enable` / `/config scan disable` — toggle `enabled` (replaces
+  `enable` / `disable`).
+- `list-overrides` — list this guild's overrides, paginated (◀/▶ buttons + page select).
+  Gated. Stays top-level (it manages overrides, not configuration).
+- `check-override [--hash <hex>] [--url <url>] [--attachment <media>]` — check whether a
+  hash, a URL, or an attachment is overridden. If none is given, the media in the
+  replied-to message is checked. Permissive. Stays top-level.
+- `remove-override [--hash <hex>] [--url <url>] [--attachment <media>]` — remove an
+  override by hash, URL, or attachment; or, if none is given, by the media in the
+  replied-to message. Gated. Stays top-level.
 - `ewa report-fp` — **button on the #mod-log embed** (not a slash command; see
   `03_telemetry.md` §4.1 item 2): staff mark flagged media as a false positive, which adds
   the media hash to this guild's overrides. Staff-only (gated by `can_configure`).

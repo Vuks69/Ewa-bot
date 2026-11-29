@@ -76,15 +76,19 @@ registration needs the `application.commands` OAuth2 scope enabled on the app;
 ## Configuration
 
 All configuration is slash commands gated by `can_configure` (Administrator OR
-`MANAGE_GUILD` OR a configured admin role). Commands:
+`MANAGE_GUILD` OR a configured admin role). Everything lives under a single `/config`
+command group with subcommand groups:
 
-- `ewa setup` — set log channel, action flags, bypass roles, admin role.
-- `ewa config log <#channel>` — set/clear the log channel.
-- `ewa config actions <delete,send_warning,send_warning_private,mute,kick,ban>` — set the enabled subset.
-- `ewa bypass add <role>` / `ewa bypass remove <role>`.
-- `ewa admin-role <role|null>` — set/clear the configurable admin role (validated).
-- `ewa enable` / `ewa disable`.
-- `ewa status` — show the current per-guild config.
+- `/config setup` — set log channel, action flags, bypass roles, admin role.
+- `/config show` — show the current per-guild config.
+- `/config log set <#channel>` / `/config log clear` — set/clear the log channel.
+- `/config actions add <delete,send_warning,...>` / `/config actions remove <...>` — mutate the enabled subset.
+- `/config bypass add <role>` / `/config bypass remove <role>`.
+- `/config admin add <role>` / `/config admin remove <role>` — set/clear the configurable admin role(s) (validated; `/config admin` with no argument clears the set).
+- `/config scan enable` / `/config scan disable`.
+
+`list-overrides`, `check-override`, and `remove-override` stay top-level and manage the
+per-guild media overrides (gated, except `check-override` which is permissive).
 
 Config is stored as one JSON file per guild at `data/config/<guild_id>.json`
 (schema version `1`). IDs are 64-bit snowflakes kept as JSON integers.

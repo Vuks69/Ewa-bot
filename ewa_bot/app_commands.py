@@ -1,27 +1,43 @@
 """Slash-command surface: configuration (``02_config.md`` §6). Report-fp is a staff-only
 button on the #mod-log embed (see :class:`ReportFalsePositiveView`), not a slash command.
 
+Commands are organised as a tree. The ``/config`` group (see :data:`config`) carries all
+per-guild configuration: two direct subcommands (``setup`` — the dropdowns editor, and
+``show`` — a status summary) plus subcommand groups ``admin`` / ``bypass`` / ``actions``
+/ ``scan`` / ``log`` for the settings that take an argument. The former flat names are
+now nested under it, matching the intent of each:
+
+* ``admin-role`` -> ``/config admin add`` (no argument still clears the set),
+  ``admin-remove`` -> ``/config admin remove``.
+* ``bypass-add`` / ``bypass-remove`` -> ``/config bypass add`` / ``/config bypass remove``.
+* ``config-actions`` -> ``/config actions add`` / ``/config actions remove`` (the old
+  single command replaced the whole set; the two now mutate it incrementally).
+* ``enable`` / ``disable`` -> ``/config scan enable`` / ``/config scan disable``.
+* ``config-log`` -> ``/config log set`` / ``/config log clear``.
+* ``setup`` -> ``/config setup`` and ``status`` -> ``/config show``.
+
 The ``ping`` and ``info`` commands are diagnostics: ``ping`` reports the gateway
 heartbeat latency and ``info`` explains the bot, both ungated by
-:func:`permissions.can_configure`.
+:func:`permissions.can_configure`. The ``list-overrides`` / ``check-override`` /
+``remove-override`` commands stay top-level: they manage overrides, not configuration.
 
 Slash commands are required here (not optional): they arrive via interactions and do
 *not* depend on ``MESSAGE_CONTENT``, so they pass Discord's verified privileged-intent
 policy. ``MESSAGE_CONTENT`` is used solely for media scanning (``04_architecture.md`` §1).
 
-Every configuration command is gated by :func:`permissions.can_configure`. The report-fp
+Every configuration subcommand is gated by :func:`permissions.can_configure`. The report-fp
 button reuses that gate, so only staff can mark flagged media as a false positive.
 
 Each configuration command mutates and immediately persists the per-guild config
-(``02_config.md`` §6). The command list is exposed via :func:`commands` for the bot to
-register on its tree.
+(``02_config.md`` §6). The top-level commands are exposed via :func:`commands` for the bot
+to register on its tree; the ``/config`` subcommands are registered as part of the group.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
 import logging
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Union
 
 import discord
 from discord import app_commands as ac
@@ -220,10 +236,10 @@ class SetupConfigView(discord.ui.LayoutView):
         self._actions: set[str] = set(config.actions.enabled())
 
         self.admin_role = self._role_select(
-            "Admin role", config.admin_roles, "/admin-role"
+            "Admin role", config.admin_roles, "/config admin"
         )
         self.bypass_role = self._role_select(
-            "Bypass role", config.bypass_roles, "/bypass-add"
+            "Bypass role", config.bypass_roles, "/config bypass"
         )
         self.log_channel = self._channel_select("Log channel", config.log_channel_id)
         self.actions = discord.ui.Select(
@@ -529,11 +545,42 @@ class SetupConfigView(discord.ui.LayoutView):
         await super().on_timeout()
 
 
-@ac.command(
+# --- /config tree ----------------------------------------------------------
+#
+# All configuration now lives under a single ``/config`` command group with five
+# subcommand groups (``admin`` / ``bypass`` / ``actions`` / ``scan`` / ``log``) and two
+# direct subcommands (``setup`` / ``show``). Each subcommand is gated by
+# :func:`_authorized` (``can_configure``) and persists the per-guild config. The tree is
+# registered as one top-level command: Discord discovers the subcommands from the group,
+# so ``commands()`` returns only :data:`config` (plus the diagnostics / override
+# commands).
+
+config = ac.Group(name="config", description="Configure this bot's per-guild settings.")
+cfg_log = ac.Group(name="log", description="Set or clear the trigger log channel.")
+cfg_admin = ac.Group(
+    name="admin", description="Manage roles that may configure this bot."
+)
+cfg_bypass = ac.Group(
+    name="bypass", description="Manage roles whose members bypass the scan."
+)
+cfg_actions = ac.Group(
+    name="actions", description="Manage which actions run on a trigger."
+)
+cfg_scan = ac.Group(
+    name="scan", description="Enable or disable scanning for this guild."
+)
+config.add_command(cfg_log)
+config.add_command(cfg_admin)
+config.add_command(cfg_bypass)
+config.add_command(cfg_actions)
+config.add_command(cfg_scan)
+
+
+@config.command(
     name="setup",
     description="Open the settings editor (dropdowns, then Apply).",
 )
-async def setup(interaction: discord.Interaction) -> None:
+async def config_setup(interaction: discord.Interaction) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
             "Run this in a guild as an admin."
@@ -545,19 +592,41 @@ async def setup(interaction: discord.Interaction) -> None:
 
     bot = _bot(interaction)
     guild = interaction.guild
-    config = bot.config_for(guild.id)
+    guild_config = bot.config_for(guild.id)
     view = SetupConfigView(
-        bot=bot, guild=guild, config=config, invoker_id=interaction.user.id
+        bot=bot, guild=guild, config=guild_config, invoker_id=interaction.user.id
     )
     message = await interaction.response.send_message(view=view, ephemeral=True)
     view._message = message
 
 
-@ac.command(
-    name="config-log", description="Set or clear the channel where triggers are logged."
-)
-async def config_log(
-    interaction: discord.Interaction, channel: Optional[discord.TextChannel]
+@config.command(name="show", description="Show the current per-guild configuration.")
+async def config_show(interaction: discord.Interaction) -> None:
+    bot = _bot(interaction)
+    guild_config = bot.config_for(interaction.guild.id)
+    flags = guild_config.actions
+    fields = [
+        f"Enabled: {guild_config.enabled}",
+        f"Log channel: {'none' if guild_config.log_channel_id is None else f'<#{guild_config.log_channel_id}>'}",
+        f"Admin roles: {', '.join(f'<@&{rid}>' for rid in sorted(guild_config.admin_roles)) or 'none'}",
+        f"Actions: {', '.join(flags.enabled()) or 'none'}",
+        f"Bypass roles: {len(guild_config.bypass_roles)}",
+        f"Overrides: {len(guild_config.override)}",
+    ]
+    embed = discord.Embed(
+        title="Ewa Bot configuration",
+        description="\n".join(fields),
+        color=0x2ECC71,
+    )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+# --- log -------------------------------------------------------------------
+
+
+@cfg_log.command(name="set", description="Set the channel where triggers are logged.")
+async def log_set(
+    interaction: discord.Interaction, channel: discord.TextChannel
 ) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
@@ -565,20 +634,141 @@ async def config_log(
         )
         return
     bot = _bot(interaction)
-    config = bot.config_for(interaction.guild.id)
-    config.log_channel_id = channel.id if channel else None
-    bot.save_config(interaction.guild.id, config)
-    target = f"<#{channel.id}>" if channel else "cleared"
+    guild_config = bot.config_for(interaction.guild.id)
+    guild_config.log_channel_id = channel.id
+    bot.save_config(interaction.guild.id, guild_config)
     await interaction.response.send_message(
-        f"Log channel set to {target}.", ephemeral=True
+        f"Log channel set to <#{channel.id}>.", ephemeral=True
     )
 
 
-@ac.command(
-    name="config-actions",
-    description="Set the enabled action subset, e.g. delete,send_warning,send_warning_private.",
+@cfg_log.command(name="clear", description="Clear the trigger log channel.")
+async def log_clear(interaction: discord.Interaction) -> None:
+    if _authorized(interaction) is not True:
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
+        return
+    bot = _bot(interaction)
+    guild_config = bot.config_for(interaction.guild.id)
+    if guild_config.log_channel_id is None:
+        await interaction.response.send_message(
+            "No log channel to clear.", ephemeral=True
+        )
+        return
+    guild_config.log_channel_id = None
+    bot.save_config(interaction.guild.id, guild_config)
+    await interaction.response.send_message("Log channel cleared.", ephemeral=True)
+
+
+# --- admin -----------------------------------------------------------------
+
+
+@cfg_admin.command(
+    name="add",
+    description="Add a role that may configure; with no argument, clears the set.",
 )
-async def config_actions(interaction: discord.Interaction, actions: str) -> None:
+async def admin_add(
+    interaction: discord.Interaction, role: Optional[discord.Role] = None
+) -> None:
+    if _authorized(interaction) is not True:
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
+        return
+    bot = _bot(interaction)
+    guild_config = bot.config_for(interaction.guild.id)
+    if role is None:
+        if not guild_config.admin_roles:
+            await interaction.response.send_message(
+                "No admin roles to clear.", ephemeral=True
+            )
+            return
+        guild_config.admin_roles = set()
+        bot.save_config(interaction.guild.id, guild_config)
+        await interaction.response.send_message("Admin roles cleared.", ephemeral=True)
+        return
+    if interaction.guild.get_role(role.id) is None:
+        await interaction.response.send_message(
+            "That role does not exist in this guild.", ephemeral=True
+        )
+        return
+    guild_config.admin_roles.add(role.id)
+    bot.save_config(interaction.guild.id, guild_config)
+    await interaction.response.send_message(
+        f"<@&{role.id}> added to admin roles.", ephemeral=True
+    )
+
+
+@cfg_admin.command(
+    name="remove",
+    description="Remove a role from the set that may configure.",
+)
+async def admin_remove(interaction: discord.Interaction, role: discord.Role) -> None:
+    if _authorized(interaction) is not True:
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
+        return
+    bot = _bot(interaction)
+    guild_config = bot.config_for(interaction.guild.id)
+    if role.id not in guild_config.admin_roles:
+        await interaction.response.send_message(
+            f"<@&{role.id}> is not an admin role.", ephemeral=True
+        )
+        return
+    guild_config.admin_roles.discard(role.id)
+    bot.save_config(interaction.guild.id, guild_config)
+    await interaction.response.send_message(
+        f"<@&{role.id}> removed from admin roles.", ephemeral=True
+    )
+
+
+# --- bypass -----------------------------------------------------------------
+
+
+@cfg_bypass.command(name="add", description="Add a role whose members bypass the scan.")
+async def bypass_add(interaction: discord.Interaction, role: discord.Role) -> None:
+    if _authorized(interaction) is not True:
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
+        return
+    bot = _bot(interaction)
+    guild_config = bot.config_for(interaction.guild.id)
+    guild_config.bypass_roles.add(role.id)
+    bot.save_config(interaction.guild.id, guild_config)
+    await interaction.response.send_message(
+        f"<@{role.id}> added to bypass roles.", ephemeral=True
+    )
+
+
+@cfg_bypass.command(name="remove", description="Remove a role from the bypass list.")
+async def bypass_remove(interaction: discord.Interaction, role: discord.Role) -> None:
+    if _authorized(interaction) is not True:
+        await interaction.response.send_message(
+            "You are not authorized to configure this guild.", ephemeral=True
+        )
+        return
+    bot = _bot(interaction)
+    guild_config = bot.config_for(interaction.guild.id)
+    guild_config.bypass_roles.discard(role.id)
+    bot.save_config(interaction.guild.id, guild_config)
+    await interaction.response.send_message(
+        f"<@{role.id}> removed from bypass roles.", ephemeral=True
+    )
+
+
+# --- actions -----------------------------------------------------------------
+
+
+@cfg_actions.command(
+    name="add",
+    description=(
+        "Add enabled actions, e.g. delete,send_warning (mutates the current set)."
+    ),
+)
+async def actions_add(interaction: discord.Interaction, actions: str) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
             "You are not authorized to configure this guild.", ephemeral=True
@@ -589,155 +779,75 @@ async def config_actions(interaction: discord.Interaction, actions: str) -> None
         await interaction.response.send_message(err, ephemeral=True)
         return
     bot = _bot(interaction)
-    config = bot.config_for(interaction.guild.id)
-    flags = ActionFlags()
+    guild_config = bot.config_for(interaction.guild.id)
+    flags = guild_config.actions
     for name in names:
         setattr(flags, name, True)
-    config.actions = flags
-    bot.save_config(interaction.guild.id, config)
+    guild_config.actions = flags
+    bot.save_config(interaction.guild.id, guild_config)
     await interaction.response.send_message(
         f"Actions enabled: {', '.join(names)}.", ephemeral=True
     )
 
 
-@ac.command(name="bypass-add", description="Add a role whose members bypass the scan.")
-async def bypass_add(interaction: discord.Interaction, role: discord.Role) -> None:
-    if _authorized(interaction) is not True:
-        await interaction.response.send_message(
-            "You are not authorized to configure this guild.", ephemeral=True
-        )
-        return
-    bot = _bot(interaction)
-    config = bot.config_for(interaction.guild.id)
-    config.bypass_roles.add(role.id)
-    bot.save_config(interaction.guild.id, config)
-    await interaction.response.send_message(
-        f"<@{role.id}> added to bypass roles.", ephemeral=True
-    )
-
-
-@ac.command(name="bypass-remove", description="Remove a role from the bypass list.")
-async def bypass_remove(interaction: discord.Interaction, role: discord.Role) -> None:
-    if _authorized(interaction) is not True:
-        await interaction.response.send_message(
-            "You are not authorized to configure this guild.", ephemeral=True
-        )
-        return
-    bot = _bot(interaction)
-    config = bot.config_for(interaction.guild.id)
-    config.bypass_roles.discard(role.id)
-    bot.save_config(interaction.guild.id, config)
-    await interaction.response.send_message(
-        f"<@{role.id}> removed from bypass roles.", ephemeral=True
-    )
-
-
-@ac.command(
-    name="admin-role",
-    description="Add a role that may configure (clears the set with no argument).",
+@cfg_actions.command(
+    name="remove",
+    description=("Remove enabled actions, e.g. delete (mutates the current set)."),
 )
-async def admin_role(
-    interaction: discord.Interaction, role: Optional[discord.Role] = None
-) -> None:
+async def actions_remove(interaction: discord.Interaction, actions: str) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
             "You are not authorized to configure this guild.", ephemeral=True
         )
         return
+    names, err = _parse_actions(actions)
+    if err:
+        await interaction.response.send_message(err, ephemeral=True)
+        return
     bot = _bot(interaction)
-    config = bot.config_for(interaction.guild.id)
-    if role is None:
-        if not config.admin_roles:
-            await interaction.response.send_message(
-                "No admin roles to clear.", ephemeral=True
-            )
-            return
-        config.admin_roles = set()
-        bot.save_config(interaction.guild.id, config)
-        await interaction.response.send_message("Admin roles cleared.", ephemeral=True)
-        return
-    if interaction.guild.get_role(role.id) is None:
-        await interaction.response.send_message(
-            "That role does not exist in this guild.", ephemeral=True
-        )
-        return
-    config.admin_roles.add(role.id)
-    bot.save_config(interaction.guild.id, config)
+    guild_config = bot.config_for(interaction.guild.id)
+    flags = guild_config.actions
+    for name in names:
+        setattr(flags, name, False)
+    guild_config.actions = flags
+    bot.save_config(interaction.guild.id, guild_config)
     await interaction.response.send_message(
-        f"<@&{role.id}> added to admin roles.", ephemeral=True
+        f"Actions removed: {', '.join(names)}.", ephemeral=True
     )
 
 
-@ac.command(
-    name="admin-remove", description="Remove a role from the set that may configure."
-)
-async def admin_remove(interaction: discord.Interaction, role: discord.Role) -> None:
+# --- scan -------------------------------------------------------------------
+
+
+@cfg_scan.command(name="enable", description="Enable scanning for this guild.")
+async def scan_enable(interaction: discord.Interaction) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
             "You are not authorized to configure this guild.", ephemeral=True
         )
         return
     bot = _bot(interaction)
-    config = bot.config_for(interaction.guild.id)
-    if role.id not in config.admin_roles:
-        await interaction.response.send_message(
-            f"<@&{role.id}> is not an admin role.", ephemeral=True
-        )
-        return
-    config.admin_roles.discard(role.id)
-    bot.save_config(interaction.guild.id, config)
-    await interaction.response.send_message(
-        f"<@&{role.id}> removed from admin roles.", ephemeral=True
-    )
-
-
-@ac.command(name="enable", description="Enable scanning for this guild.")
-async def enable(interaction: discord.Interaction) -> None:
-    if _authorized(interaction) is not True:
-        await interaction.response.send_message(
-            "You are not authorized to configure this guild.", ephemeral=True
-        )
-        return
-    bot = _bot(interaction)
-    config = bot.config_for(interaction.guild.id)
-    config.enabled = True
-    bot.save_config(interaction.guild.id, config)
+    guild_config = bot.config_for(interaction.guild.id)
+    guild_config.enabled = True
+    bot.save_config(interaction.guild.id, guild_config)
     await interaction.response.send_message("Scanning enabled.", ephemeral=True)
 
 
-@ac.command(
-    name="disable", description="Disable scanning for this guild (keeps config)."
+@cfg_scan.command(
+    name="disable",
+    description="Disable scanning for this guild (keeps config).",
 )
-async def disable(interaction: discord.Interaction) -> None:
+async def scan_disable(interaction: discord.Interaction) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
             "You are not authorized to configure this guild.", ephemeral=True
         )
         return
     bot = _bot(interaction)
-    config = bot.config_for(interaction.guild.id)
-    config.enabled = False
-    bot.save_config(interaction.guild.id, config)
+    guild_config = bot.config_for(interaction.guild.id)
+    guild_config.enabled = False
+    bot.save_config(interaction.guild.id, guild_config)
     await interaction.response.send_message("Scanning disabled.", ephemeral=True)
-
-
-@ac.command(name="status", description="Show the current per-guild configuration.")
-async def status(interaction: discord.Interaction) -> None:
-    bot = _bot(interaction)
-    config = bot.config_for(interaction.guild.id)
-    flags = config.actions
-    fields = [
-        f"Enabled: {config.enabled}",
-        f"Log channel: {'none' if config.log_channel_id is None else f'<#{config.log_channel_id}>'}",
-        f"Admin roles: {', '.join(f'<@&{rid}>' for rid in sorted(config.admin_roles)) or 'none'}",
-        f"Actions: {', '.join(flags.enabled()) or 'none'}",
-        f"Bypass roles: {len(config.bypass_roles)}",
-        f"Overrides: {len(config.override)}",
-    ]
-    embed = discord.Embed(
-        title="Ewa Bot configuration", description="\n".join(fields), color=0x2ECC71
-    )
-    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 @ac.command(name="ping", description="Report the bot's gateway heartbeat latency.")
@@ -1097,19 +1207,13 @@ async def remove_override(
 # --- registration ----------------------------------------------------------
 
 
-def commands() -> list[ac.Command]:
-    """The slash commands, in registration order, for the bot to register on its tree."""
+def commands() -> list[Union[ac.Command, ac.Group]]:
+    """The top-level slash commands, in registration order, for the bot to register on its
+    tree. ``/config`` carries all configuration subcommands; the rest are diagnostics
+    (``ping`` / ``info``) and override management (``list-overrides`` / ``check-override``
+    / ``remove-override``)."""
     return [
-        setup,
-        config_log,
-        config_actions,
-        bypass_add,
-        bypass_remove,
-        admin_role,
-        admin_remove,
-        enable,
-        disable,
-        status,
+        config,
         ping,
         info,
         list_overrides,
