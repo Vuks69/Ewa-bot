@@ -374,7 +374,10 @@ async def _sniff_url(
                 if rest is None:
                     return
                 yield MediaItem(
-                    data=bytes(sniff) + rest, kind="url", url=url, content_type=sniffed_type
+                    data=bytes(sniff) + rest,
+                    kind="url",
+                    url=url,
+                    content_type=sniffed_type,
                 )
                 return
 
@@ -505,38 +508,55 @@ def _extract_embedded_media(html: bytes, source_url: str, seen: set[str]) -> lis
     """Pull candidate media URLs out of an HTML page, most-likely first.
 
     Mirrors what Discord's crawler does when unfurling a link (``01_sources.md`` §5):
-    social meta tags (og:image/twitter:image/oEmbed) first, then Schema.org JSON-LD, then
-    a media-extension fallback. Deduplicated and excluding the source/already-tracked URL;
-    callers still sniff each candidate (``01_sources.md`` §5 gotcha — never trusted by
-    appearance).
+    hero preloads, then the social meta tags (og:image/twitter:image/og:video), then
+    Schema.org JSON-LD, then a media-extension fallback. Deduplicated; callers still sniff
+    each candidate (``01_sources.md`` §5 gotcha — the URL is never trusted by appearance).
+
+    Results are scoped to the post's own asset (see below). On klipy.com the ``<link
+    rel="preload">`` hero cache and the JSON-LD/body fallback both carry *related-grid*
+    gifs from other posts, so they must be filtered out, not collected.
     """
-    candidates: list[str] = []
     text = html.decode("utf-8", errors="replace")
 
-    # 0. The page's own hero content — ``<link rel="preload" as="image">`` on
-    #    Next.js-style embed pages (``klipy.com``). This is the actual media the page
-    #    renders, so it precedes the social ``og:image`` cover (an embed host's compressed
-    #    400x270 thumbnail that often lacks the flicker the detector needs).
-    for url in _extract_hero_preloads(text):
-        if not _PAGE_ASSET_RE.search(url):
-            candidates.append(url)
-
-    # 1. Social meta tags (Open Graph + Twitter Cards).
+    # Canonical primary media (og:video / og:image / twitter:image): the declared asset of
+    # THIS post — its animation (og:video) plus its preview (og:image/twitter:image). These
+    # reliably name the directories the post's own renditions share. Hero preloads are
+    # deliberately excluded: on klipy they also warm the related-grid cache, so the grid's
+    # directories would leak in.
+    canonical: list[str] = []
     for meta in _META_TAG_RE.findall(text):
         tag_name = _attr(meta, "property") or _attr(meta, "name") or ""
-        if not any(
-            tag_name == p or tag_name.startswith(p) for p in _MEDIA_META_PREFIXES
+        # ``twitter:player``/``twitter:player:stream`` are the *player page* (HTML) or a
+        # non-URL card param, not media — keeping them lets that page's directory
+        # self-anchor into the primary set. Only og:video/og:image/twitter:image anchor.
+        if tag_name.startswith("twitter:player"):
+            continue
+        if tag_name not in _MEDIA_META_PREFIXES and not any(
+            tag_name.startswith(p) for p in _MEDIA_META_PREFIXES
         ):
             continue
         value = _attr(meta, "content")
         if value and "://" in value:
-            candidates.append(value)
+            canonical.append(value)
 
-    # 2. Schema.org JSON-LD image/media fields.
+    # Directories the post's own asset lives under. Anything not under one of these (a
+    # related-grid gif's media, a hero-preloaded grid item, a body fallback) is scoped out.
+    primary_dirs = {_media_directory(u) for u in canonical if _media_directory(u)}
+
+    candidates: list[str] = list(canonical)
+
+    # 0. Hero preloads (Next.js embed pages: klipy) — the actual rendered media. Added as
+    #    candidates but scoped to the canonical directories below, so only the post's own
+    #    hero media survive, not related-grid preloads.
+    for url in _extract_hero_preloads(text):
+        if not _PAGE_ASSET_RE.search(url):
+            candidates.append(url)
+
+    # 1. Schema.org JSON-LD image/media fields (scoped by primary_dirs below).
     for block in _LD_BLOCK_RE.findall(text):
         _collect_jsonld_images(json.loads(block), candidates)
 
-    # 3. Fallback: any in-body URL ending in a media extension, skipping site chrome
+    # 2. Fallback: any in-body URL ending in a media extension, skipping site chrome
     #    (favicon / icons / logos / static assets) that would otherwise look like media.
     for u in _MEDIA_URL_RE.findall(text):
         if not _PAGE_ASSET_RE.search(u):
@@ -545,14 +565,11 @@ def _extract_embedded_media(html: bytes, source_url: str, seen: set[str]) -> lis
     seen.add(source_url)
     candidates = [c for c in dict.fromkeys(candidates) if c not in seen]
 
-    # Scope to the primary asset. A page embeds one post (the first candidate) plus, as
-    # noise, a related-grid of *unrelated* gifs (klipy, tenor) whose media lives in their
-    # own directories. Keep only the renditions of the post's own media — the scheme,
-    # host, and directory it shares across gif/webp/mp4/webm — and drop the rest, so the
-    # scan stops at the post's own content, never an unrelated grid item.
-    if len(candidates) > 1:
-        primary_dir = _media_directory(candidates[0])
-        candidates = [c for c in candidates if _media_directory(c) == primary_dir]
+    # Scope to the post's own asset. Keep only media under the canonical primary dirs; this
+    # drops related-grid gifs whose media lives elsewhere (klipy/tenor), so the scan stops
+    # at the post's own content and never attributes a grid item's trigger to the post.
+    if primary_dirs:
+        candidates = [c for c in candidates if _media_directory(c) in primary_dirs]
 
     return candidates
 

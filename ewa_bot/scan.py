@@ -121,6 +121,12 @@ async def analyze(
             logger.warning("Analysis timeout for %s: %s", item.source(), exc)
             return None
         except Exception as exc:  # noqa: BLE001 - report and treat as non-triggering
+            if "max_pixels" in str(exc):
+                # A frame too large to decode (e.g. a large static thumbnail) carries no
+                # temporal flicker, so it cannot trigger; report at INFO rather than a
+                # WARNING, and treat it as non-triggering.
+                logger.info("Skipped oversized media for %s: %s", item.source(), exc)
+                return None
             logger.warning("Analysis failed for %s: %s", item.source(), exc)
             return None
 
