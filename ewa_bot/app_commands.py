@@ -535,13 +535,13 @@ async def _resolve_media_digests(
     if hash_value:
         return [(hash_value.strip().lower(), "hash")]
     if url:
-        item = await media_module._sniff_url(
+        items = await media_module._sniff_url(
             url,
             http=bot._http,
             timeout=bot._policy.download_timeout_seconds,
             max_bytes=bot._policy.max_bytes,
         )
-        return [(media_hash(item.data), item.source())] if item is not None else []
+        return [(media_hash(items[0].data), items[0].source())] if items else []
     if attachment is not None:
         data = await media_module._fetch_attachment(
             attachment,

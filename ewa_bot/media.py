@@ -149,6 +149,24 @@ _PAGE_ASSET_RE = re.compile(
     r"(?:/static/|/favicon\.|apple-touch-icon|/icons?/|\.ico$)", re.IGNORECASE
 )
 
+# A page's own hero/main content, referenced via ``<link rel="preload" as="image">`` on
+# Next.js-style embed pages (e.g. ``klipy.com`` embeds). This is the media the page
+# actually renders, so it takes precedence over ``og:image`` below — whose social-cover
+# thumbnail embed hosts commonly compress to 400x270 and which therefore lacks the flicker
+# the detector needs (``01_sources.md`` §5 gotcha). Attribute values are matched precisely
+# (not a loose ``"image"`` substring) so a preload whose href merely mentions "image" is
+# not mistaken for one that is literally ``as="image"``.
+_HERO_PRELOAD_REL_RE = re.compile(r'\brel\s*=\s*["\']preload["\']', re.IGNORECASE)
+_HERO_AS_IMAGE_RE = re.compile(r'\bas\s*=\s*["\']image["\']', re.IGNORECASE)
+_HERO_HREF_RE = re.compile(r'\bhref\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
+_LINK_TAG_RE = re.compile(r"<link\b[^>]*>", re.IGNORECASE | re.DOTALL)
+
+# Cap on how many media renditions a single pasted link yields (``01_sources.md`` §5).
+# Embed pages advertise a social-cover thumbnail as the first candidate that does *not*
+# trigger; the actual content is a later rendition. We gather several bounded candidates
+# instead of only the first, and let the bot scan them until one actually triggers.
+_MAX_MEDIA_CANDIDATES = 12
+
 
 async def collect_media(
     message: Message,
@@ -174,9 +192,11 @@ async def collect_media(
             )
 
     for url in _extract_urls(message.content):
-        sniffed = await _sniff_url(url, http=http, timeout=timeout, max_bytes=max_bytes)
-        if sniffed is not None:
-            items.append(sniffed)
+        for item in await _sniff_url(
+            url, http=http, timeout=timeout, max_bytes=max_bytes
+        ):
+            item.source_url = url
+            items.append(item)
 
     return items
 
@@ -293,17 +313,20 @@ async def _sniff_url(
     timeout: float,
     max_bytes: int,
     _seen: Optional[set[str]] = None,
-) -> Optional[MediaItem]:
-    """Fetch a pasted URL, sniff its content, and return a MediaItem if it is media.
+) -> list[MediaItem]:
+    """Fetch a pasted URL and return the media it yields, in document order.
 
-    A beautified link such as ``giphy.com/gifs/<code>`` resolves to an HTML page, not the
-    media itself, so when the first bytes/content-type are not media we treat the response
-    as a page and mine it for the media it embeds (Open Graph / Twitter Cards / oEmbed /
-    Schema.org JSON-LD), sniffing each candidate's bytes (``01_sources.md`` §5).
+    Returns an empty list when the URL is blocked, is not media, or fails. A beautified
+    link such as ``giphy.com/gifs/<code>`` resolves to an HTML page, not the media itself,
+    so when the first bytes/content-type are not media we treat the response as a page and
+    mine it for the media it embeds (Open Graph / Twitter Cards / oEmbed / Schema.org
+    JSON-LD), recursively sniffing each candidate (``01_sources.md`` §5). Because a page
+    advertises a social-cover thumbnail first that does *not* trigger, the set of candidates
+    is bounded (:func:`_mine_page`) and the bot scans them until one actually triggers.
     """
     if _fetch_blocked(url):
         logger.debug("Fetch blocked: %s", url)
-        return None
+        return []
 
     seen = _seen if _seen is not None else set()
     seen.add(url)
@@ -316,19 +339,21 @@ async def _sniff_url(
         ) as response:
             if response.status != 200:
                 logger.debug("URL status %s: %s", response.status, url)
-                return None
+                return []
 
             content_type = (
                 response.headers.get("Content-Type", "").split(";")[0].strip().lower()
             )
 
-            # Sniff only enough of the first chunk to read the magic markers (this also lets
-            # us reject non-media before downloading the rest). This first chunk is the
-            # PREFIX of the file, so it must be kept and joined to the rest below; the
-            # streaming reader continues from here, and dropping the prefix would otherwise
-            # hand the analyzer a file whose header starts ~64 KB in.
+            # Sniff only a small prefix (enough to read the magic markers, _MAX_SNIFF_BYTES).
+            # Read it in tiny chunks: iter_chunked(64 KiB) would pull the whole first 64 KiB
+            # block even though we keep only 16 bytes, and the HTML <head> we later mine for
+            # embed pages — the hero preload (~1 KB in) and og:image (a few KB in) — sit inside
+            # that first block. Swallowing it would make _read_html_body start past the head, so
+            # the hero would never reach _mine_page. The prefix is the file's PREFIX: it is kept
+            # and joined to the rest below, so the streaming reader just continues from here.
             sniff = bytearray()
-            async for chunk in response.content.iter_chunked(64 * 1024):
+            async for chunk in response.content.iter_chunked(_MAX_SNIFF_BYTES):
                 sniff.extend(chunk)
                 if len(sniff) >= _MAX_SNIFF_BYTES:
                     break
@@ -343,29 +368,51 @@ async def _sniff_url(
             if sniffed_type in MEDIA_CONTENT_TYPES:
                 rest = await _read_full(response, max_bytes - len(sniff))
                 if rest is None:
-                    return None
-                return MediaItem(data=bytes(sniff) + rest, kind="url", url=url)
+                    return []
+                return [MediaItem(data=bytes(sniff) + rest, kind="url", url=url)]
 
             # Not media as fetched. If it looks like an HTML page, mine it for the media it
             # embeds and sniff those instead — a beautified/extension-less URL is exactly
             # this case. Each candidate is re-guarded, re-tracked (via ``seen``), and
-            # re-sniffed; the first that is media wins.
+            # re-sniffed.
             if _looks_like_html(content_type, bytes(sniff)):
                 page = await _read_html_body(response, max_bytes)
-                for media_url in _extract_embedded_media(page, url, seen):
-                    item = await _sniff_url(
-                        media_url,
-                        http=http,
-                        timeout=timeout,
-                        max_bytes=max_bytes,
-                        _seen=seen,
-                    )
-                    if item is not None:
-                        return item
-            return None
+                return await _mine_page(page, url, seen, http, timeout, max_bytes)
+            return []
     except Exception as exc:  # noqa: BLE001 - a bad/slow URL must not break the pass
         logger.warning("Failed to fetch URL %s: %s", url, exc)
-        return None
+        return []
+
+
+async def _mine_page(
+    page: bytes,
+    source_url: str,
+    seen: set[str],
+    http,
+    timeout: float,
+    max_bytes: int,
+) -> list[MediaItem]:
+    """Collect the media an embed page yields, bounded by ``_MAX_MEDIA_CANDIDATES``.
+
+    Candidates come in document order (hero preload first, then og/:twitter meta, then a
+    media-extension fallback). Each is re-sniffed via :func:`_sniff_url` — which also
+    handles oEmbed-style ``twitter:player`` iframes and any nested page — and the set is
+    deduplicated across the walk via ``seen``.
+    """
+    items: list[MediaItem] = []
+    for media_url in _extract_embedded_media(page, source_url, seen):
+        if len(items) >= _MAX_MEDIA_CANDIDATES:
+            break
+        items.extend(
+            await _sniff_url(
+                media_url,
+                http=http,
+                timeout=timeout,
+                max_bytes=max_bytes,
+                _seen=seen,
+            )
+        )
+    return items
 
 
 async def _read_full(response, max_bytes: int) -> Optional[bytes]:
@@ -413,6 +460,22 @@ def _attr(tag: str, name: str) -> Optional[str]:
     return m.group(1).strip() if m else None
 
 
+def _extract_hero_preloads(text: str) -> list[str]:
+    """Media URLs a page preloads as its hero content (``<link rel="preload" ...>``).
+
+    Next.js-style embed pages emit the main image this way in ``<head>`` in render order, so
+    the first match is the hero the page actually shows (``01_sources.md`` §5). This is the
+    page's own content — distinct from the social ``og:image`` cover pulled separately.
+    """
+    heroes: list[str] = []
+    for tag in _LINK_TAG_RE.findall(text):
+        if _HERO_PRELOAD_REL_RE.search(tag) and _HERO_AS_IMAGE_RE.search(tag):
+            mobj = _HERO_HREF_RE.search(tag)
+            if mobj:
+                heroes.append(mobj.group(1))
+    return heroes
+
+
 def _extract_embedded_media(
     html: bytes, source_url: str, seen: set[str]
 ) -> list[str]:
@@ -426,6 +489,14 @@ def _extract_embedded_media(
     """
     candidates: list[str] = []
     text = html.decode("utf-8", errors="replace")
+
+    # 0. The page's own hero content — ``<link rel="preload" as="image">`` on
+    #    Next.js-style embed pages (``klipy.com``). This is the actual media the page
+    #    renders, so it precedes the social ``og:image`` cover (an embed host's compressed
+    #    400x270 thumbnail that often lacks the flicker the detector needs).
+    for url in _extract_hero_preloads(text):
+        if not _PAGE_ASSET_RE.search(url):
+            candidates.append(url)
 
     # 1. Social meta tags (Open Graph + Twitter Cards).
     for meta in _META_TAG_RE.findall(text):

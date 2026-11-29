@@ -43,6 +43,10 @@ class MediaItem:
     kind: str = "upload"  # "upload" | "url"
     filename: str = ""
     url: Optional[str] = None
+    # The pasted link a URL-kind media was mined from, when it came from crawling an
+    # embed page (``""``/``None`` for direct uploads). Lets the bot treat the media
+    # renditions of one pasted link as a single unit when reporting a trigger.
+    source_url: Optional[str] = None
 
     def source(self) -> str:
         """A short, human-readable label for telemetry/embeds."""

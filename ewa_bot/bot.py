@@ -157,11 +157,20 @@ class EwaBot(commands.Bot):
             logger.warning("Media collection failed for %s: %s", message.id, exc)
             return
 
-        # 3. Hash-first scan; keep only verdicts that should trigger actions.
+        # 3. Hash-first scan; keep only verdicts that should trigger actions. A single pasted
+        #    link can yield several media renditions (``01_sources.md`` §5); scan them in
+        #    order and stop at the first that triggers, so the renditions of one link count
+        #    as one trigger.
         triggering: list[MediaVerdict] = []
+        triggered_sources: set[str] = set()
         for item in items:
+            source = item.source_url
+            if source is not None and source in triggered_sources:
+                continue
             verdict = await self._scan_one(item, config, message.guild.id)
             if verdict.triggering or verdict.matched_cache:
+                if source is not None:
+                    triggered_sources.add(source)
                 triggering.append(verdict)
 
         # 4. 5. Run actions and log — act before any rate-limit concerns (same pass).

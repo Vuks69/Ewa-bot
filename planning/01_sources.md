@@ -344,15 +344,37 @@ yet it *is* media. Two things make detection work:
   preview metadata (Open Graph / Twitter Cards / oEmbed / Schema.org JSON-LD) instead of a
   JavaScript shell. This is how Discord itself builds the preview card.
 - When the fetched response is an HTML page rather than media bytes, read a bounded slice
-  of the body, mine it for the media it embeds — `og:image`/`og:video`,
+  of the body, prioritizing the page's own hero content first — on Next.js-style embed pages
+  the real media is referenced via `<link rel="preload" as="image">` in `<head>`, ahead of the
+  social cover — then mine the body for the media it embeds: og:image/og:video,
   `twitter:image`/`twitter:player`, JSON-LD `image`/`thumbnailUrl`/`contentUrl`, then a
   media-extension fallback — and **fetch + sniff each candidate's bytes** (never trust the
   appearance). Candidates are re-guarded (SSRF) and de-duplicated across the walk; the
-  first that sniffs as media wins. The media host itself (e.g. `media*.giphy.com`) is
+  first that sniffs as media wins — the set is bounded (`_MAX_MEDIA_CANDIDATES`): a page
+  advertises a social-cover thumbnail first that does *not* trigger, while the real content
+  is a later rendition, so gather several and let the bot scan them in order, stopping at
+  the first that actually triggers (renditions of one pasted link count as one trigger,
+  reported once via `source_url`). The media host itself (e.g. `media*.giphy.com`) is
   served directly with a media `Content-Type`, so no further page mining is needed. The
   media-extension **fallback** is deliberately conservative: it skips obvious site chrome
   (`/static/`, `favicon`, `apple-touch-icon`, `/icons/`, `.ico`) so a page logo, favicon,
   or app icon is never mistaken for the embedded media.
+
+- **`klipy.com` is GIPHY's embed domain** (`static.klipy.com` / `static2.klipy.com` its CDN;
+  `giphy.com` the main site). A page like `klipy.com/gifs/<slug-or-code>` serves ~270 media
+  renditions in **rotation** ("rendition roulette"): the social `og:image` thumbnail (a
+  400x270 compressed `.webp`/`.gif`) does *not* trigger, while the actual GIF (e.g.
+  `G6MFHGtp.gif`, 400x270) does, and `og:video` (an `.mp4`) fails to decode. No single
+  position in the candidate list is stable, and no cheap signal (size, MIME, frame count)
+  reliably separates a triggering rendition from a decoy — you must analyze bytes.
+- **Gotcha (head is inside the first 64 KB):** the hero preload sits at ~1 KB and `og:image`
+  at ~7 KB, but `_sniff_url` sniffed via `iter_chunked(64 * 1024)`, which pulls the whole
+  first 64 KB block before `_read_html_body` runs from the advanced offset (~64 KB) — past
+  both the hero and the `og:image`. The hero therefore never reached `_mine_page`, so the bot
+  only ever saw the rotating thumbnail. **Fix:** sniff in tiny chunks (`iter_chunked(16)`) so
+  the `<head>` reaches the miner; then the hero (`G6MFHGtp.gif`) sorts first and the bounded
+  candidate scan triggers reliably (observed 16/16 for `klipy.com/gifs/lights-flashing-1`,
+  with no regression on `giphy.com` pages, whose `og:image` already triggers).
 
 Verified facts and open investigation items:
 
