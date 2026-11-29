@@ -361,22 +361,22 @@ class SetupConfigView(discord.ui.LayoutView):
             disabled=True,
         )
 
-    def _instruction_embed(self) -> discord.Embed:
-        # The selectors themselves show the current selection; the message is just the
-        # instruction line (see `07_setup_view.md`).
-        return discord.Embed(
-            title="Ewa Bot configuration",
-            description="Edit the dropdowns below, then **Apply**. Only you can use this.",
-            color=0x3AAFF3,
+    def _instruction(self) -> str:
+        # The selectors carry their own label + description, so the message is just this
+        # instruction line (see `07_setup_view.md`). It must be plain **content**, not an
+        # embed: a v2 LayoutView sets MessageFlags.IS_COMPONENTS_V2, and Discord rejects an
+        # embed sent together with that flag (HTTP 400, error 50035).
+        return (
+            "Ewa Bot configuration\n\n"
+            "Edit the dropdowns below, then **Apply**. Only you can use this."
         )
 
     async def _ack(self, interaction: discord.Interaction) -> None:
         # Re-render in place so the toggled selector reflects the pick. The selectors are
-        # the only live display — the message stays a static instruction line.
+        # the only live display — the message stays a static instruction line. Plain
+        # content is required because a v2 view (IS_COMPONENTS_V2) forbids an embed.
         self._sync_selects()
-        await interaction.response.edit_message(
-            embed=self._instruction_embed(), view=self
-        )
+        await interaction.response.edit_message(content=self._instruction(), view=self)
 
     def _sync_selects(self) -> None:
         # Keep each widget's shown selection in sync with pending state. This fork
@@ -509,12 +509,10 @@ class SetupConfigView(discord.ui.LayoutView):
         self.disable = True
         try:
             if self._message is not None:
+                # Plain content, not an embed — a v2 view (IS_COMPONENTS_V2) forbids an
+                # embed sent alongside it. The view is left disabled in place.
                 await self._message.edit(
-                    embed=discord.Embed(
-                        title="Setup timed out",
-                        description="Re-run `/setup` to edit settings.",
-                        color=0x9B59B6,
-                    ),
+                    content="Setup timed out — re-run `/setup` to edit settings.",
                     view=self,
                 )
         except Exception:
@@ -543,7 +541,7 @@ async def setup(interaction: discord.Interaction) -> None:
         bot=bot, guild=guild, config=config, invoker_id=interaction.user.id
     )
     message = await interaction.response.send_message(
-        embed=view._instruction_embed(), view=view, ephemeral=True
+        content=view._instruction(), view=view, ephemeral=True
     )
     view._message = message
 

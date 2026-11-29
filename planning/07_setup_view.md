@@ -33,6 +33,10 @@ dropdowns, with **Cancel** and **Apply** buttons usable only by the invoker.
    contain a `Select`/`Button`/`TextInput`. So the per-setting block
    `Container(TextDisplay + Actionrow(select))` is schema-valid. `Label` (18) is
    modal-only and is **not** used in the message.
+* A v2 view (a `LayoutView`) sets `MessageFlags.IS_COMPONENTS_V2`, and Discord
+   rejects an `embed`/`embeds` sent together with that flag (HTTP 400, error 50035).
+   So the `/setup` message carries its instruction as plain **content**, never as an
+   embed — unlike every other message in this file, which uses an embed.
 * `discord.ui.Select` caps at **100 options**. A guild with more roles/channels than that
   cannot be edited through the dropdown; the individual setting commands are the fallback.
   A note appears in such a dropdown's disabled placeholder, pointing at the fallback command.
@@ -89,19 +93,21 @@ the current selection shown and a placeholder that says so. The note reads exact
 ``More than <N> — set with ` <fallback>` `` — e.g. "More than 105 — set with
 `/admin-role`", or ``/bypass-add`` / ``/bypass-remove``. It appears only when there
 is a valid current selection to show; the message itself stays a single instruction
-line, so the note lives in the disabled selector's placeholder, not in the embed.
+line, so the note lives in the disabled selector's placeholder, not in the message.
 
 ### Message
 
-`interaction.response.send_message(embed=..., view=SetupConfigView(...))`. The embed is
-just an instruction line — "Edit the dropdowns below, then **Apply**. Only you can use
-this." — with the title "Ewa Bot configuration". The selectors carry the current selection
-(or, when unset, the placeholder describing what they control), so the embed carries no
-per-setting fields and nothing is duplicated.
+`interaction.response.send_message(content=SetupConfigView._instruction(),
+view=SetupConfigView(...), ephemeral=True)`. Because a v2 view sets
+`MessageFlags.IS_COMPONENTS_V2`, the message must carry the instruction as plain
+content, not an embed (see the constraint note). The content is a header line
+("Ewa Bot configuration") plus "Edit the dropdowns below, then **Apply**. Only you can
+use this." — the selectors carry the current selection (or, when unset, the
+placeholder describing what they control), so nothing is duplicated.
 
 ## Validation
 
 * Command tree registers `setup` with no options.
-* In a guild, `/setup` sends the embed + view; the invoker's Apply/Cancel mutate and
+* In a guild, `/setup` sends the content + view; the invoker's Apply/Cancel mutate and
   re-edit the message; a non-invoker's click is rejected.
 * A guild with >100 roles shows the disabled admin/bypass dropdowns + note.
