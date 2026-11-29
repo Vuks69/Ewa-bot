@@ -196,12 +196,12 @@ class SetupConfigView(discord.ui.LayoutView):
     """The ``/setup`` message: four dropdowns (admin role, bypass role, log channel,
     actions) plus Cancel/Apply, usable only by the invoker.
 
-    Each dropdown is wrapped in a ``Label`` so its purpose (and how to set it if the
-    dropdown is capped) shows right above it — the selectors carry their own description,
-    so the message need not repeat it. Each dropdown's value is captured on its own
-    interaction (where ``interaction.data`` is valid) and stored as pending state;
-    ``Apply`` commits it. Untouched dropdowns keep their current value. A dropdown that
-    would exceed the 100-option cap is rendered disabled.
+    Each dropdown is shown inside a ``Container`` with a ``TextDisplay`` label + description
+    right above it, so the selectors carry their own purpose and the message need not
+    repeat it. Each dropdown's value is captured on its own interaction (where
+    ``interaction.data`` is valid) and stored as pending state; ``Apply`` commits it.
+    Untouched dropdowns keep their current value. A dropdown that would exceed the
+    100-option cap is rendered disabled.
     """
 
     def __init__(
@@ -240,45 +240,59 @@ class SetupConfigView(discord.ui.LayoutView):
             self.log_channel.callback = self._on_log
         self.actions.callback = self._on_actions
 
-        # Each dropdown is wrapped in a Label so its purpose shows right above it. The
-        # description lives on the label (persistent), not on the message or placeholder.
-        self._add_labeled(
-            self.admin_role, "Admin role", "Roles that can configure this bot."
+        # Each dropdown is grouped in a Container with its purpose (label + description) as
+        # a TextDisplay right above it. The v2 message API only accepts container/layout
+        # types at the top level, so every widget lives nested inside a Container/ActionRow.
+        settings = discord.ui.Container()
+        self._add_setting(
+            settings,
+            self.admin_role,
+            "Admin role",
+            "Roles that can configure this bot.",
         )
-        self._add_labeled(
+        self._add_setting(
+            settings,
             self.bypass_role,
             "Bypass role",
             "Members with this role are never scanned.",
         )
-        self._add_labeled(
+        self._add_setting(
+            settings,
             self.log_channel,
             "Log channel",
             "Where the bot posts triggered-media logs.",
         )
-        self._add_labeled(
-            self.actions, "Actions", "What the bot does when it flags media."
+        self._add_setting(
+            settings,
+            self.actions,
+            "Actions",
+            "What the bot does when it flags media.",
         )
+        self.add_item(settings)
 
+        # Buttons live in their own top-level ActionRow.
         cancel = discord.ui.Button(
             label="Cancel", style=discord.ButtonStyle.danger, custom_id="setup_cancel"
         )
         cancel.callback = self._on_button
-        self.add_item(cancel)
         apply = discord.ui.Button(
             label="Apply", style=discord.ButtonStyle.primary, custom_id="setup_apply"
         )
         apply.callback = self._on_button
-        self.add_item(apply)
+        self.add_item(discord.ui.ActionRow(cancel, apply))
 
-    def _add_labeled(
-        self, select: Optional[discord.ui.Select], text: str, description: str
+    def _add_setting(
+        self,
+        container: discord.ui.Container,
+        select: Optional[discord.ui.Select],
+        label: str,
+        description: str,
     ) -> None:
         # Skip silently when there is no dropdown to show (e.g. no roles in the guild).
         if select is None:
             return
-        self.add_item(
-            discord.ui.Label(text=text, description=description, component=select)
-        )
+        container.add_item(discord.ui.TextDisplay(f"**{label}**\n{description}"))
+        container.add_item(discord.ui.ActionRow(select))
 
     def _role_select(
         self,
@@ -295,7 +309,7 @@ class SetupConfigView(discord.ui.LayoutView):
             if not selected:
                 return None
             return self._disabled(
-                f"More than {len(options)} — set with `{fallback}",
+                f"More than {len(options)} — set with `{fallback}`",
                 selected,
                 len(selected),
             )

@@ -22,10 +22,17 @@ dropdowns, with **Cancel** and **Apply** buttons usable only by the invoker.
   `discord.ui`). It carries `default=True` for pre-selection.
 * `discord.ui.View` has **no** `check` param and no built-in user gating — the callback
   must gate on `interaction.user.id`.
-* `discord.ui.View` rejects the v2 layout items (`Label`, `Section`, ...) with
-   `'v2 items cannot be added to this view'`. `SetupConfigView` inherits
-   `discord.ui.LayoutView` instead, which accepts them and is message-based
-   (`__discord_ui_modal__` is False), so each dropdown can be wrapped in a `Label`.
+* A message view's **top level** only accepts container/layout types: `action_row`(1),
+   `section`(9), `text_display`(10), `media_gallery`(12), `file`(13), `separator`(14),
+   `container`(17). Individual widgets (`button`(2), `select`(3), `label`(18), …) are
+   **not** valid at the top level. `LayoutView.to_components()` dumps its children flat,
+   so every widget here must live **nested inside** a `Container` or `ActionRow`. This is
+   the constraint that broke the first attempt.
+* `Container` (17) may contain `ActionRow`, `TextComponent` (`TextDisplay`/`Label`),
+   `Section`, `MediaGallery`, `File`, `Separator`, `Thumbnail`; an `ActionRow` (1) may
+   contain a `Select`/`Button`/`TextInput`. So the per-setting block
+   `Container(TextDisplay + Actionrow(select))` is schema-valid. `Label` (18) is
+   modal-only and is **not** used in the message.
 * `discord.ui.Select` caps at **100 options**. A guild with more roles/channels than that
   cannot be edited through the dropdown; the individual setting commands are the fallback.
   A note appears in such a dropdown's disabled placeholder, pointing at the fallback command.
@@ -33,27 +40,27 @@ dropdowns, with **Cancel** and **Apply** buttons usable only by the invoker.
 ## The view (`ewa_bot/app_commands.py`)
 
 `SetupConfigView(discord.ui.LayoutView)`, timeout 10 minutes, stores `self._invoker_id`.
-`LayoutView` (message-based, not a `Modal`) is the base that lets each dropdown be wrapped
-in a `Label`.
+`LayoutView` (message-based, not a `Modal`) is the base.
 
 Four dropdowns, one per setting, built from the guild and pre-selected with the current
-value. Each dropdown is wrapped in a `Label(text=…, description=…, component=<select>)` so
-its purpose shows **right above it** — the description lives on the label (persistent),
-never on the message or the placeholder.
+value. Each is nested in a `Container` with a `TextDisplay` label + description **right
+above it** (via `SetupConfigView._add_setting`): the text block shows the purpose, the
+`Actionrow(select)` below carries the current selection. The two buttons live in their own
+top-level `Actionrow`.
 
-1. **Admin role** — `Label` ("Admin role" / "Roles that can configure this bot."). Multi-select
-   `Select` (`min_values=0`, `max_values=<#options>`) so a guild can have several admin roles.
-   Pre-selects the current `admin_roles` set. Fallback:
+1. **Admin role** — `TextDisplay` ("**Admin role**\nRoles that can configure this bot.") +
+   multi-select `Select` (`min_values=0`, `max_values=<#options>`) so a guild can have
+   several admin roles. Pre-selects the current `admin_roles` set. Fallback:
    `/admin-role` (add a role; clears the set with no argument) and `/admin-remove`.
-2. **Bypass role** — `Label` ("Bypass role" / "Members with this role are never scanned.").
-   Multi-select `Select`, toggling membership of the bypass set. Fallback:
+2. **Bypass role** — `TextDisplay` ("**Bypass role**\nMembers with this role are never
+   scanned.") + multi-select `Select`, toggling membership of the bypass set. Fallback:
    `/bypass-add` / `/bypass-remove`.
-3. **Log channel** — `Label` ("Log channel" / "Where the bot posts triggered-media logs.").
-   `Select`, `max_values=1`, options from `guild.text_channels` (threads excluded).
-   Fallback: `/config-log`.
-4. **Actions** — `Label` ("Actions" / "What the bot does when it flags media."). Multi-select
-   `Select` (`min_values=0`, `max_values=len(ACTION_NAMES)`, options from `ACTION_NAMES`,
-   pre-selected for every action currently enabled. Always <= 6 options.
+3. **Log channel** — `TextDisplay` ("**Log channel**\nWhere the bot posts triggered-media
+   logs.") + `Select`, `max_values=1`, options from `guild.text_channels` (threads
+   excluded). Fallback: `/config-log`.
+4. **Actions** — `TextDisplay` ("**Actions**\nWhat the bot does when it flags media.") +
+   multi-select `Select` (`min_values=0`, `max_values=len(ACTION_NAMES)`, options from
+   `ACTION_NAMES`, pre-selected for every action currently enabled. Always <= 6 options.
 
 Two buttons on a second row: **Cancel** (`danger`, `custom_id="setup_cancel"`) and
 **Apply** (`primary`, `custom_id="setup_apply"`).
