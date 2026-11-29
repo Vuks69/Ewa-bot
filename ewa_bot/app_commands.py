@@ -121,11 +121,26 @@ def _option_values(data: dict) -> list[str]:
     return [str(v) for v in value] if isinstance(value, (list, tuple)) else [value]
 
 
+def _role_is_bot(role: discord.Role) -> bool:
+    """Whether ``role`` represents the bot itself.
+
+    The removed ``role.bot`` attribute identified the role tagged with the bot's user
+    ID. This fork exposes that via ``RoleTags.bot_id`` (and ``Role.is_bot_managed()``),
+    so read the underlying tag directly — robust even if ``is_bot_managed()`` is absent.
+    """
+    tags = getattr(role, "tags", None)
+    if tags is None:
+        return False
+    return getattr(tags, "bot_id", None) is not None
+
+
 def _role_options(
     guild: discord.Guild, current_id: Optional[int]
 ) -> list[discord.SelectOption]:
     """Role dropdown options: non-bot, non-``@everyone``, most significant first."""
-    roles = [role for role in guild.roles if not role.bot and role.id != guild.id]
+    roles = [
+        role for role in guild.roles if not _role_is_bot(role) and role.id != guild.id
+    ]
     roles.sort(key=lambda role: (-role.position, role.name.lower()))
     return [
         discord.SelectOption(
