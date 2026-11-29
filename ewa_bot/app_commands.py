@@ -463,8 +463,11 @@ class SetupConfigView(discord.ui.View):
     async def _finish(
         self, interaction: discord.Interaction, embed: discord.Embed
     ) -> None:
+        # Terminal state: drop the view so the saved/cancelled message has no leftover
+        # selectors or buttons. (self.disable is set too, but view=None is what removes
+        # the components from the message — passing view=self would re-send them.)
         self.disable = True
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.response.edit_message(embed=embed, view=None)
 
     def _summary_embed(self, config: GuildConfig) -> discord.Embed:
         admin = self.guild.get_role(config.admin_role_id)
