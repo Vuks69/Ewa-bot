@@ -373,7 +373,9 @@ async def _sniff_url(
                 rest = await _read_full(response, max_bytes - len(sniff))
                 if rest is None:
                     return
-                yield MediaItem(data=bytes(sniff) + rest, kind="url", url=url)
+                yield MediaItem(
+                    data=bytes(sniff) + rest, kind="url", url=url, content_type=sniffed_type
+                )
                 return
 
             # Not media as fetched. If it looks like an HTML page, mine it for the media it
@@ -447,6 +449,22 @@ async def _read_html_body(response, max_bytes: int) -> bytes:
         if len(scanned) >= min(_MAX_HTML_SCAN, max_bytes):
             break
     return bytes(scanned)
+
+
+def _media_directory(url: str) -> str:
+    """The folder an asset's renditions share: ``scheme://host/path-to-parent-of-file``.
+
+    One gif's gif/webp/mp4/webm all live under this directory (klipy's ``…/<hash>/<xx>/yy``);
+    an unrelated grid gif shares the host but not the directory, so it is excluded. Used to
+    scope a page's collected media to the post's own asset rather than its related grid."""
+    match = URL_RE.match(url)
+    if not match:
+        return ""
+    scheme = match.group("scheme")
+    host = match.group("host")
+    path = match.group("path") or ""
+    dir_path = path.rsplit("/", 1)[0] if "/" in path else ""
+    return f"{scheme}://{host}{dir_path}"
 
 
 def _looks_like_html(content_type: str, prefix: bytes) -> bool:
@@ -525,7 +543,18 @@ def _extract_embedded_media(html: bytes, source_url: str, seen: set[str]) -> lis
             candidates.append(u)
 
     seen.add(source_url)
-    return [c for c in dict.fromkeys(candidates) if c not in seen]
+    candidates = [c for c in dict.fromkeys(candidates) if c not in seen]
+
+    # Scope to the primary asset. A page embeds one post (the first candidate) plus, as
+    # noise, a related-grid of *unrelated* gifs (klipy, tenor) whose media lives in their
+    # own directories. Keep only the renditions of the post's own media — the scheme,
+    # host, and directory it shares across gif/webp/mp4/webm — and drop the rest, so the
+    # scan stops at the post's own content, never an unrelated grid item.
+    if len(candidates) > 1:
+        primary_dir = _media_directory(candidates[0])
+        candidates = [c for c in candidates if _media_directory(c) == primary_dir]
+
+    return candidates
 
 
 def _collect_jsonld_images(obj, items: list[str]) -> None:

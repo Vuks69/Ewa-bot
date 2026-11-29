@@ -43,6 +43,12 @@ class MediaItem:
     kind: str = "upload"  # "upload" | "url"
     filename: str = ""
     url: Optional[str] = None
+    # The sniffed media type (``image/gif``, ``video/mp4``, …) — the *sniff*, not the
+    # URL extension (``01_sources.md`` §5 gotcha). Carried so the analysis temp file is
+    # written with the correct extension: imageio's ffmpeg backend refuses to open media
+    # under an unknown extension such as ``.bin`` (tenor's mp4/webm are fetched to a
+    # ``.bin`` temp and would otherwise fail with "Could not find a backend").
+    content_type: Optional[str] = None
     # The pasted link a URL-kind media was mined from, when it came from crawling an
     # embed page (``""``/``None`` for direct uploads). Lets the bot treat the media
     # renditions of one pasted link as a single unit when reporting a trigger.
@@ -118,8 +124,9 @@ async def analyze(
             logger.warning("Analysis failed for %s: %s", item.source(), exc)
             return None
 
-    # tempfile is opened in binary; write the bytes and close before analysing.
-    fd, path = tempfile.mkstemp(prefix="ewa-", suffix=_suffix(item.filename))
+    # tempfile is opened in binary; write the bytes and close before analysing. The temp
+    # extension comes from the sniffed media type so imageio's ffmpeg backend accepts it.
+    fd, path = tempfile.mkstemp(prefix="ewa-", suffix=_temp_extension(item))
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(item.data)
@@ -128,9 +135,48 @@ async def analyze(
         _unlink_quietly(path)
 
 
-def _suffix(filename: str) -> str:
-    for candidate in (".mp4", ".gif", ".avif", ".webp", ".png", ".jpg", ".jpeg"):
-        if filename.endswith(candidate):
+# Sniffed media type -> file extension imageio's decoders accept. This is the *content*
+# the bytes actually are (``01_sources.md`` §5), not a URL extension: tenor serves a
+# ``video/webm`` under a URL whose path ends ``…/steal-meme.webm`` but a ``video/mp4``
+# under ``…/steal-meme.mp4``; ``convert.avif?url=…mp4`` serves AVIF. The sniff is what
+# names the temp file so the ffmpeg backend does not reject an unknown ``.bin`` suffix.
+_CONTENT_TYPE_EXT: dict[str, str] = {
+    "image/gif": ".gif",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+    "image/avif": ".avif",
+    "video/mp4": ".mp4",
+    "video/x-mat4": ".mp4",
+    "video/webm": ".webm",
+    "video/x-matroska": ".mkv",
+    "video/x-flv": ".flv",
+    "video/quicktime": ".mov",
+    "video/x-ms-wmv": ".wmv",
+}
+
+
+def _temp_extension(item: MediaItem) -> str:
+    """Extension for the analysis temp file, from the sniffed content type (preferred),
+    then the real filename, then ``.bin``. Drives imageio's decoders, so correctness here
+    matters more than a human-readable name."""
+    content_type = (item.content_type or "").split(";")[0].strip().lower()
+    if content_type in _CONTENT_TYPE_EXT:
+        return _CONTENT_TYPE_EXT[content_type]
+    for candidate in (
+        ".mp4",
+        ".gif",
+        ".avif",
+        ".webp",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webm",
+        ".mkv",
+        ".mov",
+        ".flv",
+    ):
+        if item.filename.endswith(candidate):
             return candidate
     return ".bin"
 
