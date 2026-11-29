@@ -180,7 +180,7 @@ async def setup(interaction: discord.Interaction):
 
 Recommended commands (all gated by `can_configure`, unless noted):
 
-- `ewa setup` — set log channel, action flags, bypass roles, admin role in one go.
+- `ewa setup` — set log channel, action flags, a bypass role, and admin role in one go.
 - `ewa config log <#channel>` — set/clear the log channel.
 - `ewa config actions <delete,send_warning,send_warning_private,mute,kick>` — set the enabled action subset.
 - `ewa bypass add <role>` / `ewa bypass remove <role>` — edit `bypass_roles`.

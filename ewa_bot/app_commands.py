@@ -107,7 +107,14 @@ def _parse_actions(value: str) -> tuple[list[str], str]:
     name="setup",
     description="Configure the bot for this guild in one go.",
 )
-async def setup(interaction: discord.Interaction) -> None:
+async def setup(
+    interaction: discord.Interaction,
+    *,
+    log_channel: Optional[discord.TextChannel] = None,
+    admin_role: Optional[discord.Role] = None,
+    bypass_role: Optional[discord.Role] = None,
+    actions: Optional[str] = None,
+) -> None:
     from .config import ActionFlags
 
     ctx = _authorized(interaction)
@@ -124,21 +131,21 @@ async def setup(interaction: discord.Interaction) -> None:
     guild = interaction.guild
     config = bot.config_for(guild.id)
 
-    if interaction.options.get("log_channel"):
-        config.log_channel_id = interaction.options["log_channel"].id
-    if interaction.options.get("admin_role"):
-        role = interaction.options["admin_role"]
+    if log_channel is not None:
+        config.log_channel_id = log_channel.id
+    if admin_role is not None:
         # Validate the role exists before saving (``02_config.md`` §3).
-        if guild.get_role(role.id) is None:
+        if guild.get_role(admin_role.id) is None:
             await interaction.response.send_message(
                 "That role does not exist in this guild.", ephemeral=True
             )
             return
-        config.admin_role_id = role.id
-    if interaction.options.get("bypass_roles"):
-        config.bypass_roles = {r.id for r in interaction.options["bypass_roles"]}
-    if interaction.options.get("actions"):
-        names, err = _parse_actions(interaction.options["actions"])
+        config.admin_role_id = admin_role.id
+    if bypass_role is not None:
+        # Accumulate; use /bypass-add and /bypass-remove for finer control.
+        config.bypass_roles.add(bypass_role.id)
+    if actions is not None:
+        names, err = _parse_actions(actions)
         if err:
             await interaction.response.send_message(err, ephemeral=True)
             return
