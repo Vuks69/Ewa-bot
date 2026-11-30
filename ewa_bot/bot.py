@@ -313,7 +313,7 @@ class EwaBot(commands.Bot):
             await channel.send(
                 files=files,
                 embed=presentation.log_embed(
-                    channel_name=message.channel.name or str(message.channel),
+                    channel_link=f"<#{message.channel.id}>",
                     author_id=message.author.id,
                     media=media,
                     media_url=media_url,

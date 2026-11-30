@@ -75,7 +75,7 @@ _LOG_FOOTER = (
 
 def log_embed(
     *,
-    channel_name: str,
+    channel_link: str,
     author_id: int,
     media: str,
     media_url: Optional[str] = None,
@@ -84,13 +84,14 @@ def log_embed(
 ) -> discord.Embed:
     """Embed posted to the log channel: header + newline body + footer, not a medical claim.
 
-    ``media_url`` is only set for pasted-URL media (rendered as ``Media: [url](url)``);
-    direct uploads have no URL to link, so just the filename is shown, and the file is
-    attached spoilered by ``bot._post_log``.
+    ``channel_link`` is a resolvable ``<#id>`` channel link (not a name), so the "Channel"
+    line jumps to the origin message. ``media_url`` is only set for pasted-URL media
+    (rendered as ``Media: [url](url)``); direct uploads have no URL to link, so just the
+    filename is shown, and the file is attached spoilered by ``bot._post_log``.
     """
     description = "\n".join(
         (
-            f"Channel: {channel_name}",
+            f"Channel: {channel_link}",
             f"Author: <@{author_id}>",
             f"Media: [source]({media_url})"
             if media_url
@@ -101,7 +102,7 @@ def log_embed(
     embed = discord.Embed(
         title="Media flagged",
         description=description,
-        color=0xF1C409,
+        color=0xB00020,
     )
     embed.set_footer(text=footer_text)
     return embed

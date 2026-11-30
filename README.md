@@ -87,6 +87,10 @@ command group with subcommand groups:
 - `/config admin add <role>` / `/config admin remove <role>` — set/clear the configurable admin role(s) (validated; `/config admin` with no argument clears the set).
 - `/config scan enable` / `/config scan disable`.
 
+When a message is flagged, a log is posted to the log channel. That embed (red, `0xB00020`,
+title "Media flagged") carries the origin channel as a `<#id>` link, the author, the media,
+and the actions taken — distinct from the yellow `/override request` embed.
+
 Overrides live under a single `/override` command group (replacing the old flat
 `list-overrides` / `check-override` / `remove-override` names, with a new `add` to match
 `remove`, and `/override request` to request a staff review):

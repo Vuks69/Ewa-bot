@@ -126,7 +126,9 @@ in-memory copy does not spread across instances.
     overrides and appends the hash + reporter to a false-positive log (only when
     `TELEMETRY_ENABLED`). It is a button component, not a slash command — a slash command
     cannot target a message the bot has already deleted (`02_config.md` §6,
-    `04_architecture.md` §7).
+    `04_architecture.md` §7). The regular flag-log embed is red (`0xB00020`) and its `Channel` field links the
+    origin channel via `<#id>` (not its name), so the on-flag log reads distinctly from the
+    yellow `/override request` embed.
 3. **Override request (slash command).** `/override request` scans a URL or attachment
    (if none is given, the replied-to message's media) and, if it triggers, posts an
    override review to the log channel — the same log embed + staff "Report false positive"
