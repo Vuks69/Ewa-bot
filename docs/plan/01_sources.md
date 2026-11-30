@@ -381,6 +381,17 @@ yet it *is* media. Two things make detection work:
   candidate scan triggers reliably (observed 16/16 for `klipy.com/gifs/lights-flashing-1`,
   with no regression on `giphy.com` pages, whose `og:image` already triggers).
 
+- **Gotcha (a flickering social cover on a clean post): a "scan-until-trigger" that also
+  scans the `og:image`/`og:video` *covers* false-positives on "rendition roulette" — the
+  cover can flicker while the hero the page actually plays is clean
+  (`klipy.com/gifs/cyber-monday-cyber-sale`: covers `aRlcKGPK.webp` + `2tyAWaKs.gif`
+  trigger, the hero `x7vKTvTP.gif` does not). The hero preload is "the page's own content —
+  distinct from the social `og:image` cover", so on Next.js/klipy pages (hero preload
+  present) it is the ONLY thing scanned and the covers merely *name the directory*; on
+  hero-less pages (giphy, where `og:image` is the content) the covers are scanned as before.
+  Observed after the fix: cyber-monday yields only the clean hero (no flag); lights-flashing-1
+  still flags on its hero.**
+
 Verified facts and open investigation items:
 
 - `message.attachments` is populated for **direct uploads** (and some rich media); the

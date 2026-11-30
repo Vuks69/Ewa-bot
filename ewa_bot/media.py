@@ -551,9 +551,14 @@ def _extract_embedded_media(html: bytes, source_url: str, seen: set[str]) -> lis
     Schema.org JSON-LD, then a media-extension fallback. Deduplicated; callers still sniff
     each candidate (``01_sources.md`` §5 gotcha — the URL is never trusted by appearance).
 
-    Results are scoped to the post's own asset (see below). On klipy.com the ``<link
-    rel="preload">`` hero cache and the JSON-LD/body fallback both carry *related-grid*
-    gifs from other posts, so they must be filtered out, not collected.
+    Which candidate is *scanned* as the post's own content depends on the page (see the body
+    below): Next.js/klipy embed pages carry a ``<link rel="preload" as="image">`` hero that
+    is the actual content the page plays, so only the hero is scanned there and the social
+    covers only name the directory — a flickering "rendition-roulette" cover on an otherwise
+    clean post (``klipy.com/gifs/cyber-monday-cyber-sale``) must not flag it. Other embed
+    pages (giphy, no hero preload) use the social cover as the content. Either way results
+    are scoped to the post's own asset: on klipy the hero cache and the JSON-LD/body fallback
+    also carry *related-grid* gifs from other posts, which the directory scope drops.
     """
     text = html.decode("utf-8", errors="replace")
 
@@ -582,20 +587,33 @@ def _extract_embedded_media(html: bytes, source_url: str, seen: set[str]) -> lis
     # related-grid gif's media, a hero-preloaded grid item, a body fallback) is scoped out.
     primary_dirs = {_media_directory(u) for u in canonical if _media_directory(u)}
 
+    # Next.js/klipy-style embed pages carry a `<link rel="preload" as="image">` hero that is
+    # the actual content the page plays — "the page's own content, distinct from the social
+    # og:image cover" (``01_sources.md`` §5). The covers (og:image/og:video) there are only
+    # the *social cover*: on "rendition roulette" a cover can flicker while the hero is clean
+    # (``klipy.com/gifs/cyber-monday-cyber-sale``), so scanning a flickering cover would flag
+    # a post whose actual content is clean. On those pages the hero is the ONLY thing scanned;
+    # the covers only name the directory. Scope heroes to the post's own directory so the
+    # related-grid preloads (which warm a different dir) are dropped, not the post's own hero.
+    heroes = [
+        url for url in _extract_hero_preloads(text) if not _PAGE_ASSET_RE.search(url)
+    ]
+    if heroes:
+        heroes = [h for h in dict.fromkeys(heroes) if h not in seen]
+        seen.add(source_url)
+        if primary_dirs:
+            heroes = [h for h in heroes if _media_directory(h) in primary_dirs]
+        return heroes
+
+    # No hero preload (giphy and other embed pages): the social cover IS the content. Scan the
+    # canonical covers plus the JSON-LD/body fallback, scoped to the post's own directory.
     candidates: list[str] = list(canonical)
 
-    # 0. Hero preloads (Next.js embed pages: klipy) — the actual rendered media. Added as
-    #    candidates but scoped to the canonical directories below, so only the post's own
-    #    hero media survive, not related-grid preloads.
-    for url in _extract_hero_preloads(text):
-        if not _PAGE_ASSET_RE.search(url):
-            candidates.append(url)
-
-    # 1. Schema.org JSON-LD image/media fields (scoped by primary_dirs below).
+    # 0. Schema.org JSON-LD image/media fields (scoped by primary_dirs below).
     for block in _LD_BLOCK_RE.findall(text):
         _collect_jsonld_images(json.loads(block), candidates)
 
-    # 2. Fallback: any in-body URL ending in a media extension, skipping site chrome
+    # 1. Fallback: any in-body URL ending in a media extension, skipping site chrome
     #    (favicon / icons / logos / static assets) that would otherwise look like media.
     for u in _MEDIA_URL_RE.findall(text):
         if not _PAGE_ASSET_RE.search(u):
