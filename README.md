@@ -87,8 +87,14 @@ command group with subcommand groups:
 - `/config admin add <role>` / `/config admin remove <role>` — set/clear the configurable admin role(s) (validated; `/config admin` with no argument clears the set).
 - `/config scan enable` / `/config scan disable`.
 
-`list-overrides`, `check-override`, and `remove-override` stay top-level and manage the
-per-guild media overrides (gated, except `check-override` which is permissive).
+Overrides live under a single `/override` command group (replacing the old flat
+`list-overrides` / `check-override` / `remove-override` names):
+
+- `/override list` — list this guild's overrides (paginated, ◀/▶ + page select). Gated.
+- `/override check [--hash <hex>] [--url <url>] [--attachment <media>]` — check whether a
+  hash, URL, attachment, or the replied-to message's media is overridden. Permissive.
+- `/override remove [--hash <hex>] [--url <url>] [--attachment <media>]` — remove an
+  override by hash, URL, attachment, or the replied-to message's media. Gated.
 
 Config is stored as one JSON file per guild at `data/config/<guild_id>.json`
 (schema version `1`). IDs are 64-bit snowflakes kept as JSON integers.

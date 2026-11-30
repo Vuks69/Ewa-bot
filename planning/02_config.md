@@ -206,14 +206,16 @@ subcommands from the group.
   `config-actions` replaced the whole set).
 - `/config scan enable` / `/config scan disable` — toggle `enabled` (replaces
   `enable` / `disable`).
-- `list-overrides` — list this guild's overrides, paginated (◀/▶ buttons + page select).
-  Gated. Stays top-level (it manages overrides, not configuration).
-- `check-override [--hash <hex>] [--url <url>] [--attachment <media>]` — check whether a
+Overrides live under a single `/override` command group (replacing the old flat
+`list-overrides` / `check-override` / `remove-override` names):
+- `/override list` — list this guild's overrides, paginated (◀/▶ buttons + page select).
+  Gated.
+- `/override check [--hash <hex>] [--url <url>] [--attachment <media>]` — check whether a
   hash, a URL, or an attachment is overridden. If none is given, the media in the
-  replied-to message is checked. Permissive. Stays top-level.
-- `remove-override [--hash <hex>] [--url <url>] [--attachment <media>]` — remove an
+  replied-to message is checked. Permissive.
+- `/override remove [--hash <hex>] [--url <url>] [--attachment <media>]` — remove an
   override by hash, URL, or attachment; or, if none is given, by the media in the
-  replied-to message. Gated. Stays top-level.
+  replied-to message. Gated.
 - `ewa report-fp` — **button on the #mod-log embed** (not a slash command; see
   `03_telemetry.md` §4.1 item 2): staff mark flagged media as a false positive, which adds
   the media hash to this guild's overrides. Staff-only (gated by `can_configure`).

@@ -18,8 +18,8 @@ now nested under it, matching the intent of each:
 
 The ``ping`` and ``info`` commands are diagnostics: ``ping`` reports the gateway
 heartbeat latency and ``info`` explains the bot, both ungated by
-:func:`permissions.can_configure`. The ``list-overrides`` / ``check-override`` /
-``remove-override`` commands stay top-level: they manage overrides, not configuration.
+:func:`permissions.can_configure`. The ``/override`` group manages overrides (``list`` /
+``check`` / ``remove``); only ``check`` is permissive (it reads config).
 
 Slash commands are required here (not optional): they arrive via interactions and do
 *not* depend on ``MESSAGE_CONTENT``, so they pass Discord's verified privileged-intent
@@ -58,7 +58,7 @@ ACTION_NAMES: tuple[str, ...] = (
     "ban",
 )
 
-# Overrides (`03_telemetry.md` §4.1): how many per page in ``list-overrides``, and how
+# Overrides (`03_telemetry.md` §4.1): how many per page in ``/override list``, and how
 # wide a window of page numbers the page-select may offer (Discord caps selects at 100).
 OVERRIDE_PAGE_SIZE = 10
 _MAX_PAGE_OPTIONS = 25
@@ -947,8 +947,20 @@ def _now_iso() -> str:
 # --- overrides -----------------------------------------------------------
 
 
+# Overrides are managed under a single ``/override`` command group with three direct
+# subcommands: ``list`` (paginated overrides), ``check`` (permissive verdict), and
+# ``remove``. The former flat names ``list-overrides`` / ``check-override`` /
+# ``remove-override`` are now nested under it. Registered as one top-level command, like
+# ``/config``.
+
+override = ac.Group(
+    name="override",
+    description="Manage this guild's overridden media (false positives).",
+)
+
+
 class _OverridePageView(discord.ui.View):
-    """Paginated view of one guild's overrides (used by ``list-overrides``).
+    """Paginated view of one guild's overrides (used by ``/override list``).
 
     Two navigation buttons (previous/next) plus a page-number select. Every navigation
     rebuilds the view for the new page and edits the message in place.
@@ -1045,8 +1057,8 @@ class _OverridePageView(discord.ui.View):
         await self._change(interaction, int(interaction.data["value"]))
 
 
-@ac.command(
-    name="list-overrides",
+@override.command(
+    name="list",
     description="List this guild's overridden hashes (paginated).",
 )
 async def list_overrides(interaction: discord.Interaction) -> None:
@@ -1120,8 +1132,8 @@ async def _resolve_media_digests(
     return [(media_hash(item.data), item.source()) for item in items]
 
 
-@ac.command(
-    name="check-override",
+@override.command(
+    name="check",
     description="Check whether a hash, URL, or attachment is overridden.",
 )
 async def check_override(
@@ -1158,8 +1170,8 @@ async def check_override(
     await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
 
-@ac.command(
-    name="remove-override",
+@override.command(
+    name="remove",
     description="Remove an override by hash, URL, attachment, or this message's media.",
 )
 async def remove_override(
@@ -1216,13 +1228,11 @@ async def remove_override(
 def commands() -> list[Union[ac.Command, ac.Group]]:
     """The top-level slash commands, in registration order, for the bot to register on its
     tree. ``/config`` carries all configuration subcommands; the rest are diagnostics
-    (``ping`` / ``info``) and override management (``list-overrides`` / ``check-override``
-    / ``remove-override``)."""
+    (``ping`` / ``info``) and the ``/override`` group (``list`` / ``check`` /
+    ``remove``)."""
     return [
         config,
         ping,
         info,
-        list_overrides,
-        check_override,
-        remove_override,
+        override,
     ]
