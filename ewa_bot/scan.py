@@ -1,7 +1,12 @@
-"""Media scanning: a thin wrapper over the ``epilepsy-warning`` detection engine.
+"""Media scanning: the ``epilepsy-warning`` detection wrapper plus the hash-first
+``MediaScanner.plan`` verdict.
 
-Detection policy lives here (quick/bounded scan); orchestration lives in
-``bot.py`` so the two stay independently testable.
+The library wrapper (:func:`analyze`, :class:`ScanPolicy`) is a thin, dependency-injected
+layer; :class:`MediaScanner` owns the *decision* — a per-guild override wins over the
+bot-global known-triggering index, which wins over a fresh detect — so that decision can
+be tested without a running event loop or a Discord client. The orchestration around the
+verdict stays in ``bot.py`` (``04_architecture.md`` §3), which turns Discord objects into
+a ``MediaItem`` + ``GuildConfig`` and hands them to :meth:`MediaScanner.plan`.
 
 The library exposes three entry points:
 
@@ -23,9 +28,15 @@ import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from epilepsy_warning import AnalysisOptions, AnalysisResult, analyze_file
 from epilepsy_warning.errors import AnalysisTimeoutError
+
+from .caching import Cache, media_hash
+
+if TYPE_CHECKING:
+    from .config import GuildConfig
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +145,52 @@ async def analyze(
         return await _run(path)
     finally:
         _unlink_quietly(path)
+
+
+class MediaScanner:
+    """Hash-first verdict for one media item (``03_telemetry.md`` §2).
+
+    Owns the *decision* — a per-guild override wins over the bot-global known index, which
+    wins over a fresh detect — decoupled from ``EwaBot`` so it is independently testable.
+    ``ewa_bot.bot`` builds a ``MediaItem`` + ``GuildConfig`` and calls :meth:`plan` (the
+    seam mirroring :class:`ewa_bot.permissions.ActionPermissions`); ``bot.py`` keeps the
+    orchestration around the verdict (running actions, posting the log embed).
+
+    Decision order — exactly one path taken:
+
+    1. **per-guild override** — skip detect (`skipped_override`);
+    2. else the **bot-global known-triggering index** has the digest — trust the prior,
+       skip detect (`matched_cache`);
+    3. else **detect** — on a trigger, remember the digest and return `triggering` with the
+       library result; otherwise the media is safe.
+    """
+
+    def __init__(self, cache: Cache, policy: ScanPolicy) -> None:
+        self._cache = cache
+        self._policy = policy
+
+    async def plan(self, item: MediaItem, *, config: GuildConfig) -> MediaVerdict:
+        """Decide one media item's verdict, hash-first (``03_telemetry.md`` §2)."""
+        verdict = MediaVerdict(item=item)
+        verdict.digest = media_hash(item.data)
+
+        # 1. Per-guild override wins over the global trigger cache.
+        if verdict.digest in config.override:
+            verdict.skipped_override = True
+            return verdict
+
+        # 2. Bot-global known trigger — trust the prior, run actions, skip detect.
+        if self._cache.is_known_trigger(verdict.digest):
+            verdict.matched_cache = True
+            return verdict
+
+        # 3. Detect — remember a new trigger in the global index.
+        result = await analyze(item, policy=self._policy)
+        if result is not None and result.is_triggering:
+            self._cache.remember_trigger(verdict.digest)
+            verdict.triggering = True
+            verdict.result = result
+        return verdict
 
 
 # Sniffed media type -> file extension imageio's decoders accept. This is the *content*

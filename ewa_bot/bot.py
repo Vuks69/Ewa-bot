@@ -27,10 +27,10 @@ from discord.ext import commands
 from . import actions as actions_module
 from . import media as media_module
 from . import presentation
-from .caching import Cache, media_hash
+from .caching import Cache
 from .config import ConfigStore, GuildConfig
 from .permissions import ActionPermissions, PermissionContext
-from .scan import MediaItem, MediaVerdict, ScanPolicy, analyze
+from .scan import MediaItem, MediaScanner, MediaVerdict, ScanPolicy
 from .telemetry import Telemetry
 
 logger = logging.getLogger(__name__)
@@ -56,6 +56,7 @@ class EwaBot(commands.Bot):
         self._cache = Cache(data_dir)
         self._telemetry = Telemetry(data_dir, telemetry_enabled)
         self._policy = policy or ScanPolicy()
+        self._scanner = MediaScanner(cache=self._cache, policy=self._policy)
         self._http: aiohttp.ClientSession | None = None
 
     # --- lifecycle -------------------------------------------------------
@@ -205,7 +206,6 @@ class EwaBot(commands.Bot):
             verdict = await self._scan_one(
                 MediaItem(data=data, kind="upload", filename=attachment.filename),
                 config,
-                message.guild.id,
             )
             if verdict.triggering or verdict.matched_cache:
                 triggering.append(verdict)
@@ -223,7 +223,7 @@ class EwaBot(commands.Bot):
                     item.source_url = url
                     if item.source_url in triggered_sources:
                         continue
-                    verdict = await self._scan_one(item, config, message.guild.id)
+                    verdict = await self._scan_one(item, config)
                     if verdict.triggering or verdict.matched_cache:
                         triggered_sources.add(item.source_url)
                         triggering.append(verdict)
@@ -237,31 +237,13 @@ class EwaBot(commands.Bot):
             self._log_trigger(message, verdict)
             await self._post_log(message, config, verdict, actions_run)
 
-    async def _scan_one(
-        self, item: MediaItem, config: GuildConfig, guild_id: int
-    ) -> MediaVerdict:
-        """Hash-first decision for one media item (``03_telemetry.md`` §2)."""
-        verdict = MediaVerdict(item=item)
-        digest = media_hash(item.data)
-        verdict.digest = digest
+    async def _scan_one(self, item: MediaItem, config: GuildConfig) -> MediaVerdict:
+        """Hash-first verdict for one media item (``03_telemetry.md`` §2).
 
-        # 3a. Per-guild override wins over the global trigger cache.
-        if digest in config.override:
-            verdict.skipped_override = True
-            return verdict
-
-        # 3b. Bot-global known trigger — trust the prior, run actions, skip detect.
-        if self._cache.is_known_trigger(digest):
-            verdict.matched_cache = True
-            return verdict
-
-        # 3c. Detect.
-        result = await analyze(item, policy=self._policy)
-        if result is not None and result.is_triggering:
-            self._cache.remember_trigger(digest)
-            verdict.triggering = True
-            verdict.result = result
-        return verdict
+        Thin adapter over :class:`MediaScanner` — the decision lives there, decoupled from
+        this Discord bot, so it is independently testable (``04_architecture.md`` §3).
+        """
+        return await self._scanner.plan(item, config=config)
 
     async def _run_actions(
         self, message: discord.Message, config: GuildConfig, verdict: MediaVerdict

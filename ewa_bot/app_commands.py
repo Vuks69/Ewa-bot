@@ -913,7 +913,7 @@ async def override_request(
 
     triggering: MediaVerdict | None = None
     for item in items:
-        verdict = await bot._scan_one(item, config, guild_id)
+        verdict = await bot._scan_one(item, config)
         if verdict.triggering or verdict.matched_cache:
             triggering = verdict
             break

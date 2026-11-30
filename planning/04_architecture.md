@@ -61,7 +61,7 @@ ewa_bot/
   config.py          # per-guild JSON load/save, settings dataclass, can_configure()  Owns ``ACTION_NAMES`` (enabled-action flags) shared by the /config actions subcommands and the /setup editor.
   permissions.py     # config gate + action permission bits + role hierarchy
   media.py           # attachment vs pasted-URL classification; media URL sniffing
-  scan.py            # thin wrapper: analyze_file(path, AnalysisOptions(quick=True))
+  scan.py            # analyze_file wrapper + the hash-first `MediaScanner.plan` verdict (decoupled from EwaBot, testable)
   actions.py         # delete/send_warning/send_warning_private/mute/kick/ban, each permission-gated
   presentation.py    # Discord embeds for the send-warning/log/reply messages
   caching.py         # in-memory hash cache (override + triggering); hash()
@@ -71,7 +71,9 @@ ewa_bot/
 
 `→ decision`: `scan.py` is deliberately a thin wrapper over the library
 (`01_sources.md` §2); keep detection policy in `scan.py` and orchestration in `bot.py`
-so the two are independently testable.
+so the two are independently testable. `MediaScanner.plan` (the hash-first override → known-index → detect decision)
+lives in `scan.py` — not as a method on `EwaBot` — so it is tested without a running loop;
+`bot._scan_one` is now just a thin adapter over it.
 
 ---
 
