@@ -18,8 +18,9 @@ now nested under it, matching the intent of each:
 
 The ``ping`` and ``info`` commands are diagnostics: ``ping`` reports the gateway
 heartbeat latency and ``info`` explains the bot, both ungated by
-:func:`permissions.can_configure`. The ``/override`` group manages overrides (``list`` /
-``check`` / ``remove``); only ``check`` is permissive (it reads config).
+:func:`permissions.can_configure`. The ``/override`` group manages overrides
+(``add`` / ``list`` / ``check`` / ``remove``); ``check`` is the only permissive one
+(``add`` / ``list`` / ``remove`` are gated by `can_configure`).
 
 Slash commands are required here (not optional): they arrive via interactions and do
 *not* depend on ``MESSAGE_CONTENT``, so they pass Discord's verified privileged-intent
@@ -947,10 +948,11 @@ def _now_iso() -> str:
 # --- overrides -----------------------------------------------------------
 
 
-# Overrides are managed under a single ``/override`` command group with three direct
-# subcommands: ``list`` (paginated overrides), ``check`` (permissive verdict), and
-# ``remove``. The former flat names ``list-overrides`` / ``check-override`` /
-# ``remove-override`` are now nested under it. Registered as one top-level command, like
+# Overrides are managed under a single ``/override`` command group with four direct
+# subcommands: ``add`` (add media to the overrides), ``list`` (paginated overrides),
+# ``check`` (permissive verdict), and ``remove``. The former flat names
+# ``list-overrides`` / ``check-override`` / ``remove-override`` are now nested under it;
+# ``add`` is the new companion to ``remove``. Registered as one top-level command, like
 # ``/config``.
 
 override = ac.Group(
@@ -1171,6 +1173,56 @@ async def check_override(
 
 
 @override.command(
+    name="add",
+    description="Add media to the overrides (false positives) by hash, URL, or attachment.",
+)
+async def add_override(
+    interaction: discord.Interaction,
+    hash: Optional[str] = None,
+    url: Optional[str] = None,
+    attachment: Optional[discord.Attachment] = None,
+) -> None:
+    if _authorized(interaction) is not True:
+        await interaction.response.send_message(
+            "You are not authorized to manage overrides for this guild.", ephemeral=True
+        )
+        return
+    bot = _bot(interaction)
+    if interaction.guild is None:
+        await interaction.response.send_message("Run this in a guild.", ephemeral=True)
+        return
+    guild_id = interaction.guild.id
+    config = bot.config_for(guild_id)
+    results = await _resolve_media_digests(
+        interaction,
+        bot=bot,
+        hash_value=hash,
+        url=url,
+        attachment=attachment,
+    )
+    added = 0
+    for digest, _source in results:
+        if digest not in config.override:
+            config.override.add(digest)
+            bot._cache.add_override(guild_id, digest)
+            added += 1
+    if added:
+        bot.save_config(guild_id, config)
+        await interaction.response.send_message(
+            f"Added {added} override(s) to this guild's overrides.",
+            ephemeral=True,
+        )
+    elif results:
+        await interaction.response.send_message(
+            "All of that input's media are already overridden.", ephemeral=True
+        )
+    else:
+        await interaction.response.send_message(
+            "No media found to add.", ephemeral=True
+        )
+
+
+@override.command(
     name="remove",
     description="Remove an override by hash, URL, attachment, or this message's media.",
 )
@@ -1228,8 +1280,8 @@ async def remove_override(
 def commands() -> list[Union[ac.Command, ac.Group]]:
     """The top-level slash commands, in registration order, for the bot to register on its
     tree. ``/config`` carries all configuration subcommands; the rest are diagnostics
-    (``ping`` / ``info``) and the ``/override`` group (``list`` / ``check`` /
-    ``remove``)."""
+    (``ping`` / ``info``) and the ``/override`` group (``add`` / ``list`` /
+    ``check`` / ``remove``)."""
     return [
         config,
         ping,

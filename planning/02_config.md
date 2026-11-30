@@ -206,13 +206,18 @@ subcommands from the group.
   `config-actions` replaced the whole set).
 - `/config scan enable` / `/config scan disable` — toggle `enabled` (replaces
   `enable` / `disable`).
+
 Overrides live under a single `/override` command group (replacing the old flat
-`list-overrides` / `check-override` / `remove-override` names):
+`list-overrides` / `check-override` / `remove-override` names, with a new `add` to match
+`remove`):
 - `/override list` — list this guild's overrides, paginated (◀/▶ buttons + page select).
   Gated.
 - `/override check [--hash <hex>] [--url <url>] [--attachment <media>]` — check whether a
   hash, a URL, or an attachment is overridden. If none is given, the media in the
   replied-to message is checked. Permissive.
+- `/override add [--hash <hex>] [--url <url>] [--attachment <media>]` — add media to this
+  guild's overrides (false positives); or, if none is given, the media in the replied-to
+  message. Gated. Idempotent per hash.
 - `/override remove [--hash <hex>] [--url <url>] [--attachment <media>]` — remove an
   override by hash, URL, or attachment; or, if none is given, by the media in the
   replied-to message. Gated.
