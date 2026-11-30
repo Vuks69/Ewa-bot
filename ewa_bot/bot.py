@@ -182,54 +182,44 @@ class EwaBot(commands.Bot):
             logger.debug("No HTTP session yet; skipping media for %s", message.id)
             return
 
-        # 2. 3. Collect + scan media (uploads + pasted URLs), short-circuiting per pasted URL
-        #    so we never fetch renditions we will never analyze. A single pasted link can
-        #    yield several media renditions (``01_sources.md`` §5): scan them in order and
-        #    stop at the first that triggers, so the renditions of one link count as one
-        #    trigger. Direct uploads are one fetch each (no fan-out).
+        # 2. 3. Collect + scan media through the media-collection entrypoints in
+        #    :mod:`ewa_bot.media` (``iter_upload`` / ``iter_url_media``), which funnel into
+        #    ``MediaItem``. Consuming a pasted URL's renditions lazily — the generator breaks
+        #    at the first trigger, so a triggering link never pays for the renditions after
+        #    its own (``03_telemetry.md`` §6) — while a link's trigger is counted once
+        #    (dedup by ``source_url``). Direct uploads are one fetch each (no fan-out).
+        #    Each entrypoint swallows its own per-item failures, so this loop never raises.
         triggering: list[MediaVerdict] = []
         triggered_sources: set[str] = set()
 
         # Direct uploads: one fetch each, no candidate fan-out.
         for attachment in message.attachments:
-            try:
-                data = await media_module._fetch_attachment(
-                    attachment,
-                    timeout=self._policy.download_timeout_seconds,
-                    max_bytes=self._policy.max_bytes,
-                )
-            except Exception as exc:  # noqa: BLE001 - a bad attachment must not break the pass
-                logger.warning("Failed to read attachment for %s: %s", message.id, exc)
-                data = None
-            if data is None:
-                continue
-            verdict = await self._scan_one(
-                MediaItem(data=data, kind="upload", filename=attachment.filename),
-                config,
-            )
-            if verdict.triggering or verdict.matched_cache:
-                triggering.append(verdict)
+            async for item in media_module.iter_upload(
+                attachment,
+                timeout=self._policy.download_timeout_seconds,
+                max_bytes=self._policy.max_bytes,
+            ):
+                verdict = await self._scan_one(item, config)
+                if verdict.triggering or verdict.matched_cache:
+                    triggering.append(verdict)
 
-        # Pasted URLs: consume candidates lazily and stop fetching a URL's renditions once it
-        # triggers (so a triggering link never pays for the renditions after its own).
+        # Pasted URLs: consume a URL's renditions lazily and stop fetching it once it
+        # triggers (so a triggering link never pays for the renditions after its own);
+        # count a link's trigger once (dedup by source_url).
         for url in media_module._extract_urls(message.content):
-            try:
-                async for item in media_module._sniff_url(
-                    url,
-                    http=self._http,
-                    timeout=self._policy.download_timeout_seconds,
-                    max_bytes=self._policy.max_bytes,
-                ):
-                    item.source_url = url
-                    if item.source_url in triggered_sources:
-                        continue
-                    verdict = await self._scan_one(item, config)
-                    if verdict.triggering or verdict.matched_cache:
-                        triggered_sources.add(item.source_url)
-                        triggering.append(verdict)
-                        break  # stop fetching this link's remaining renditions
-            except Exception as exc:  # noqa: BLE001 - a bad URL must not break the pass
-                logger.warning("Failed to scan URL %s: %s", message.id, exc)
+            async for item in media_module.iter_url_media(
+                url,
+                http=self._http,
+                timeout=self._policy.download_timeout_seconds,
+                max_bytes=self._policy.max_bytes,
+            ):
+                if item.source_url in triggered_sources:
+                    continue
+                verdict = await self._scan_one(item, config)
+                if verdict.triggering or verdict.matched_cache:
+                    triggered_sources.add(item.source_url)
+                    triggering.append(verdict)
+                    break  # stop fetching this link's remaining renditions
 
         # 4. 5. Run actions and log — act before any rate-limit concerns (same pass).
         for verdict in triggering:

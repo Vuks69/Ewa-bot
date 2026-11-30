@@ -667,9 +667,9 @@ async def _resolve_media_digests(
     if hash_value:
         return [(hash_value.strip().lower(), "hash")]
     if url:
-        # ``_sniff_url`` is an async generator over a URL's renditions; a URL's first
+        # ``iter_url_media`` is an async generator over a URL's renditions; the first
         # rendition is enough to answer a hash lookup, so take just the first.
-        async for item in media_module._sniff_url(
+        async for item in media_module.iter_url_media(
             url,
             http=bot._http,
             timeout=bot._policy.download_timeout_seconds,
@@ -678,14 +678,13 @@ async def _resolve_media_digests(
             return [(media_hash(item.data), item.source())]
         return []
     if attachment is not None:
-        data = await media_module._fetch_attachment(
+        async for item in media_module.iter_upload(
             attachment,
             timeout=bot._policy.download_timeout_seconds,
             max_bytes=bot._policy.max_bytes,
-        )
-        if data is None:
-            return []
-        return [(media_hash(data), attachment.filename or "attachment")]
+        ):
+            return [(media_hash(item.data), item.filename or "attachment")]
+        return []
     items = [
         item
         async for item in media_module.collect_media(
@@ -875,37 +874,25 @@ async def override_request(
     guild_id = interaction.guild.id
     config = bot.config_for(guild_id)
 
-    # Collect the media into MediaItems (URLs are sniffed, uploads are hashed) then scan
-    # hash-first like the message pipeline, stopping at the first trigger so we never fetch
-    # renditions we'll never analyze.
+    # Collect the media into MediaItems via the one media entrypoint (URLs sniffed lazily,
+    # uploads fetched), then scan hash-first like the message pipeline, stopping at the first
+    # trigger so we never fetch renditions we'll never analyze.
     items: list[MediaItem] = []
     if url:
-        async for item in media_module._sniff_url(
+        async for item in media_module.iter_url_media(
             url,
             http=bot._http,
             timeout=bot._policy.download_timeout_seconds,
             max_bytes=bot._policy.max_bytes,
         ):
-            item.source_url = url
             items.append(item)
     else:
-        data = await media_module._fetch_attachment(
+        async for item in media_module.iter_upload(
             attachment,
             timeout=bot._policy.download_timeout_seconds,
             max_bytes=bot._policy.max_bytes,
-        )
-        if data is None:
-            await interaction.followup.send(
-                "Couldn't fetch that media.", ephemeral=True
-            )
-            return
-        items.append(
-            MediaItem(
-                data=data,
-                kind="upload",
-                filename=attachment.filename or "attachment",
-            )
-        )
+        ):
+            items.append(item)
 
     if not items:
         await interaction.followup.send("No media found.", ephemeral=True)

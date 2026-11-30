@@ -165,6 +165,53 @@ _LINK_TAG_RE = re.compile(r"<link\b[^>]*>", re.IGNORECASE | re.DOTALL)
 _MAX_MEDIA_CANDIDATES = 12
 
 
+async def iter_url_media(
+    url: str,
+    *,
+    http,
+    timeout: float = 10.0,
+    max_bytes: int = 25 * 1024 * 1024,
+):
+    """Async generator yielding the media a single pasted URL carries.
+
+    The one public entrypoint for a *single* URL's renditions (``collect_media`` is the
+    message-scoped entrypoint). It wraps the private :func:`_sniff_url` and sets
+    ``source_url`` here — so that provenance is attached exactly once, in one place, not
+    scattered across each caller (the old code set ``item.source_url = url`` in every call
+    site). Consumers stop at the first rendition they need (the scanning pipeline stops at
+    the first trigger), so the renditions after it are never fetched (laziness).
+    """
+    async for item in _sniff_url(url, http=http, timeout=timeout, max_bytes=max_bytes):
+        item.source_url = url
+        yield item
+
+
+async def iter_upload(
+    attachment: Attachment,
+    *,
+    timeout: float = 10.0,
+    max_bytes: int = 25 * 1024 * 1024,
+):
+    """Async generator yielding the media a single direct upload carries.
+
+    The entrypoint for a *single* :class:`~discord.Attachment` (``collect_media`` is the
+    message-scoped one; ``iter_url_media`` handles pasted URLs). Returns nothing if the
+    attachment could not be read. Wraps the private :func:`_fetch_attachment`.
+    """
+    try:
+        data = await _fetch_attachment(attachment, timeout=timeout, max_bytes=max_bytes)
+    except Exception as exc:  # noqa: BLE001 - a read that raises must not break the pass
+        logger.warning(
+            "Failed to read attachment %s: %s",
+            getattr(attachment, "id", "?"),
+            exc,
+        )
+        return
+    if data is None:
+        return
+    yield MediaItem(data=data, kind="upload", filename=attachment.filename)
+
+
 async def collect_media(
     message: Message,
     *,
@@ -174,27 +221,26 @@ async def collect_media(
 ):
     """Async generator yielding every scannable media input on a message.
 
-    Direct uploads are always yielded (one item each); pasted URLs are sniffed and their
-    media yielded only when the fetched bytes look like media. Failures are logged and
-    skipped, never fatal.
+    The message-scoped entrypoint: uploads and pasted URLs funnel here (each via
+    :func:`iter_upload` / :func:`iter_url_media`) and become ``MediaItem``s that run through
+    the same analysis. This materializes everything, so it is used by callers that need all
+    of a message's media (e.g. override lookups).
 
-    Pasted-URL media are yielded lazily (via :func:`_sniff_url`): a consumer can stop at the
-    first trigger without fetching the renditions it will never analyze. Callers that need
-    every item (e.g. override lookups) materialize the whole generator; the scanning pipeline
-    consumes it lazily.
+    The hot scanning pipeline instead consumes the granular, breakable generators
+    (:func:`iter_upload` / :func:`iter_url_media`) directly so it can stop fetching a pasted
+    URL's renditions once that URL triggers — :func:`collect_media` yields all of a URL's
+    renditions, so it cannot express per-URL stop. Direct uploads are always yielded (one
+    item each); pasted URLs are sniffed and their media yielded only when the fetched bytes
+    actually look like media. Per-item failures are logged and skipped, never fatal.
     """
     for attachment in message.attachments:
-        fetched = await _fetch_attachment(
-            attachment, timeout=timeout, max_bytes=max_bytes
-        )
-        if fetched is not None:
-            yield MediaItem(data=fetched, kind="upload", filename=attachment.filename)
+        async for item in iter_upload(attachment, timeout=timeout, max_bytes=max_bytes):
+            yield item
 
     for url in _extract_urls(message.content):
-        async for item in _sniff_url(
+        async for item in iter_url_media(
             url, http=http, timeout=timeout, max_bytes=max_bytes
         ):
-            item.source_url = url
             yield item
 
 

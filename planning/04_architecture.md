@@ -60,7 +60,13 @@ ewa_bot/
                       # decoupled from command routing so the router imports it with no cycle.
   config.py          # per-guild JSON load/save, settings dataclass, can_configure()  Owns ``ACTION_NAMES`` (enabled-action flags) shared by the /config actions subcommands and the /setup editor.
   permissions.py     # config gate + action permission bits + role hierarchy
-  media.py           # attachment vs pasted-URL classification; media URL sniffing
+  media.py           # attachment vs pasted-URL classification; media URL sniffing.
+                       # Owns the media-collection seam: three public async-generator
+                       # entrypoints — `collect_media(message)` (all inputs on a message),
+                       # `iter_url_media(url)` (a pasted URL's renditions, lazy), and
+                       # `iter_upload(attachment)` (a direct upload) — all funneling into
+                       # `MediaItem`. The private `_sniff_url`/`_fetch_attachment`/
+                       # `_extract_urls` is a pure URL enumerator: used here and by the pipeline
   scan.py            # analyze_file wrapper + the hash-first `MediaScanner.plan` verdict (decoupled from EwaBot, testable)
   actions.py         # delete/send_warning/send_warning_private/mute/kick/ban, each permission-gated
   presentation.py    # Discord embeds for the send-warning/log/reply messages
