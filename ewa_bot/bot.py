@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as _dt
 import io
 import logging
+import signal
 from typing import Optional
 
 import aiohttp
@@ -72,8 +73,49 @@ class EwaBot(commands.Bot):
         await self._register_commands()
 
         # aiohttp session for pasted-URL fetches. Created in on_ready so the event loop
-        # exists; closed in on_close.
+        # exists; closed in close() (see below).
         self._http = aiohttp.ClientSession()
+
+    async def close(self) -> None:
+        """Tear down the aiohttp session before discord.py closes its transport.
+
+        discord.py's ``Client.close()`` (and ``commands.Bot.close()``) does not
+        dispatch ``on_close`` — that event is never fired. A SIGINT/SIGTERM shutdown
+        therefore ran ``close()`` without ever closing this session, which logged
+        ``Unclosed client session``. ``close()`` is the hook discord.py actually
+        invokes on every shutdown path (``async with self:`` -> ``close()``), so the
+        teardown lives here. discord.py's own transport (gateway + HTTPClient) is
+        closed by ``super().close()`` afterwards.
+        """
+        http = self._http
+        self._http = None
+        if http is not None:
+            try:
+                await http.close()
+            except Exception as exc:  # noqa: BLE001 - teardown must not raise
+                logger.warning("Error closing HTTP session: %s", exc)
+        await super().close()
+
+    def install_signal_handlers(self) -> None:
+        """Route SIGTERM through the same graceful shutdown as SIGINT.
+
+        ``bot.run()`` only converts SIGINT into ``KeyboardInterrupt``; a container stop
+        (Docker's default) sends SIGTERM, which would otherwise kill the loop before
+        ``close()`` runs and the aiohttp session is torn down. Forward SIGTERM to
+        SIGINT so it flows through the same ``run()`` path. Guarded: ``signal.signal``
+        requires the main thread, so skip in non-main contexts (e.g. tests).
+        """
+
+        def _handle(signum: int, frame: object) -> None:
+            logger.info(
+                "Received %s; shutting down gracefully", signal.Signals(signum).name
+            )
+            signal.raise_signal(signal.SIGINT)
+
+        try:
+            signal.signal(signal.SIGTERM, _handle)
+        except (ValueError, RuntimeError) as exc:
+            logger.debug("Could not install SIGTERM handler: %s", exc)
 
     # --- config accessors (used by the slash-command layer) --------------
 
@@ -83,10 +125,6 @@ class EwaBot(commands.Bot):
     def save_config(self, guild_id: int, config: GuildConfig) -> None:
         self._config.save(guild_id, config)
         self._cache.load_overrides(guild_id, config.override)
-
-    async def on_close(self) -> None:
-        if self._http is not None:
-            await self._http.close()
 
     async def _register_commands(self) -> None:
         # Imported here to avoid a circular import at module load.

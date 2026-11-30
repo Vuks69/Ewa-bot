@@ -57,6 +57,10 @@ def main() -> None:
         telemetry_enabled=_telemetry_enabled(),
         policy=ScanPolicy(),
     )
+    # Graceful shutdown. discord.py's ``run()`` only handles SIGINT; route SIGTERM
+    # (Docker's default stop signal) through the same path so the aiohttp session is
+    # torn down cleanly instead of logging ``Unclosed client session``.
+    bot.install_signal_handlers()
     bot.run(_token())
 
 

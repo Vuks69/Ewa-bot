@@ -199,6 +199,23 @@ air-gapped build, vendor `epilepsy-warning` (path source) and pre-populate the u
 (`uv pip download` / `uv sync` on a machine with network, then copy `uv.lock` + cache).
 `imageio-ffmpeg` bundles its ffmpeg binary, so no runtime download is required for video.
 
+### 5.3 Graceful shutdown (signals)
+
+`→ decision`: the bot tears down cleanly on both **SIGINT** (`Ctrl-C`) and **SIGTERM**
+(Docker's default stop signal), closing the aiohttp session created for pasted-URL fetches.
+
+- `discord.py`'s `bot.run()` only turns **SIGINT** into `KeyboardInterrupt`, which flows
+  through the `async with self:` → `close()` teardown. It does **not** handle **SIGTERM**,
+  so a `docker stop` would kill the loop before teardown and leave the session open.
+  `EwaBot.install_signal_handlers()` (called from `main.py` before `bot.run()`) forwards
+  SIGTERM to SIGINT, routing it through the same `close()`.
+- `EwaBot.close()` overrides discord.py's `close()` to close `self._http` **first**. This is
+  necessary because discord.py never dispatches the `on_close` event (it is not wired into
+  `close()`), so the previous `on_close`-based teardown never ran and left the session open
+  — the `Unclosed client session` warning on stop. `close()` is the hook discord.py actually
+  invokes on every shutdown path, so the aiohttp teardown now runs there; `super().close()`
+  then closes discord.py's own transport (gateway + HTTPClient).
+
 ---
 
 ## 6. Environment variables
