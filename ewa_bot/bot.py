@@ -19,7 +19,6 @@ import datetime as _dt
 import io
 import logging
 import signal
-from typing import Optional
 
 import aiohttp
 import discord
@@ -31,8 +30,7 @@ from . import presentation
 from .caching import Cache, media_hash
 from .config import ConfigStore, GuildConfig
 from .permissions import ActionPermissions, PermissionContext
-from .scan import MediaItem, MediaVerdict, ScanPolicy
-from .scan import analyze
+from .scan import MediaItem, MediaVerdict, ScanPolicy, analyze
 from .telemetry import Telemetry
 
 logger = logging.getLogger(__name__)
@@ -46,7 +44,7 @@ class EwaBot(commands.Bot):
         *,
         data_dir: str,
         telemetry_enabled: bool = False,
-        policy: Optional[ScanPolicy] = None,
+        policy: ScanPolicy | None = None,
     ) -> None:
         intents = discord.Intents.default()
         intents.guild_messages = True  # MESSAGE_CREATE
@@ -58,7 +56,7 @@ class EwaBot(commands.Bot):
         self._cache = Cache(data_dir)
         self._telemetry = Telemetry(data_dir, telemetry_enabled)
         self._policy = policy or ScanPolicy()
-        self._http: Optional[aiohttp.ClientSession] = None
+        self._http: aiohttp.ClientSession | None = None
 
     # --- lifecycle -------------------------------------------------------
 
@@ -154,7 +152,7 @@ class EwaBot(commands.Bot):
                 code,
                 exc,
             )
-        except Exception:  # noqa: BLE001 - command sync must never break on_ready
+        except Exception:
             logger.exception("Unexpected error registering global slash commands")
         else:
             logger.info(
@@ -165,7 +163,7 @@ class EwaBot(commands.Bot):
 
     # --- scanning pipeline ----------------------------------------------
 
-    async def on_message(self, message: discord.Message) -> None:  # noqa: C901 - short-circuit pipeline
+    async def on_message(self, message: discord.Message) -> None:
         # 1. Cheap short-circuits: ignore bots/webhooks (message.author.bot / webhook_id;
         #    the old is_bot()/is_webhook() helpers do not exist in this discord.py).
         if message.author.bot or message.webhook_id is not None:
@@ -366,4 +364,4 @@ class EwaBot(commands.Bot):
 
 
 def _now_iso() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -20,9 +20,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Optional
 
-import discord
 from discord import Guild, Member, Permissions
 from discord.abc import GuildChannel
 
@@ -33,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 
 def can_configure(
-    guild: Guild, member: Member, admin_role_ids: Optional[set[int]]
+    guild: Guild, member: Member, admin_role_ids: set[int] | None
 ) -> bool:
     """Whether ``member`` may run configuration commands (``02_config.md`` §3).
 
@@ -45,11 +43,7 @@ def can_configure(
     permissions = member.guild_permissions
     if permissions.administrator or permissions.manage_guild:
         return True
-    if admin_role_ids and any(
-        _member_has_role(member, role_id) for role_id in admin_role_ids
-    ):
-        return True
-    return False
+    return bool(admin_role_ids and any(_member_has_role(member, role_id) for role_id in admin_role_ids))
 
 
 def _member_has_role(member: Member, role_id: int) -> bool:

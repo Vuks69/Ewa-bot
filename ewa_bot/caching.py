@@ -19,8 +19,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 # blake2b-512 -> 64-byte digest -> 128-char lowercase hex string.
 _DIGEST_BYTES = 64

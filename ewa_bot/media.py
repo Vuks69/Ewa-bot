@@ -17,14 +17,11 @@ Both paths are unified into :class:`scan.MediaItem` and run through the same ana
 
 from __future__ import annotations
 
-import asyncio
 import ipaddress
 import json
 import logging
 import re
 import socket
-from dataclasses import dataclass
-from typing import Optional
 
 from discord import Attachment, Message
 
@@ -206,7 +203,7 @@ async def _fetch_attachment(
     *,
     timeout: float,
     max_bytes: int,
-) -> Optional[bytes]:
+) -> bytes | None:
     """Fetch a direct-upload's bytes. Returns ``None`` on failure (logged)."""
     try:
         data = await attachment.read(use_cached=False)
@@ -219,7 +216,7 @@ async def _fetch_attachment(
     return data
 
 
-def _extract_urls(content: Optional[str]) -> list[str]:
+def _extract_urls(content: str | None) -> list[str]:
     """Pull candidate media URLs out of message text, trimming prose punctuation.
 
     Discord renders ``[text](https://...)`` markdown links and people often drop a URL
@@ -246,12 +243,10 @@ def _fetch_blocked(url: str) -> bool:
     if match.group("scheme") not in ("http", "https"):
         return True
     host = _host_only(match.group("host"))
-    host = host[4:] if host.startswith("www.") else host
+    host = host.removeprefix("www.")
     if _host_in_blocklist(host):
         return True
-    if _host_unsafe(host):
-        return True
-    return False
+    return bool(_host_unsafe(host))
 
 
 def _host_only(raw: str) -> str:
@@ -287,9 +282,7 @@ def _is_blocked_ip(ip: str) -> bool:
     # Carrier-grade NAT and the cloud-metadata range are unrouteable from the public web.
     if addr in ipaddress.ip_network("100.64.0.0/10"):
         return True
-    if addr in ipaddress.ip_network("169.254.0.0/16"):
-        return True
-    return False
+    return addr in ipaddress.ip_network("169.254.0.0/16")
 
 
 def _host_unsafe(host: str) -> bool:
@@ -312,7 +305,7 @@ async def _sniff_url(
     http,
     timeout: float,
     max_bytes: int,
-    _seen: Optional[set[str]] = None,
+    _seen: set[str] | None = None,
 ):
     """Async generator yielding the media a pasted URL yields, in document order.
 
@@ -427,7 +420,7 @@ async def _mine_page(
                 break
 
 
-async def _read_full(response, max_bytes: int) -> Optional[bytes]:
+async def _read_full(response, max_bytes: int) -> bytes | None:
     """Read the remainder of an already-open response, enforcing the byte cap."""
     chunks = bytearray()
     async for chunk in response.content.iter_chunked(64 * 1024):
@@ -479,10 +472,10 @@ def _looks_like_html(content_type: str, prefix: bytes) -> bool:
         return False
     # Unknown content-type: only a page if the bytes open like HTML.
     trimmed = prefix.lstrip(b"< \t\r\n").lower()
-    return trimmed.startswith(b"<html") or trimmed.startswith(b"<!doctype")
+    return trimmed.startswith((b"<html", b"<!doctype"))
 
 
-def _attr(tag: str, name: str) -> Optional[str]:
+def _attr(tag: str, name: str) -> str | None:
     """Value of an HTML attribute (``attr="v"`` / ``attr='v'``) within a tag string."""
     m = re.search(rf'{name}\s*=\s*["\']([^"\']+)["\']', tag, re.IGNORECASE)
     return m.group(1).strip() if m else None
@@ -603,7 +596,7 @@ def _emit_media_urls(value, items: list[str]) -> None:
                 return
 
 
-def _magic_type(data: bytes) -> Optional[str]:
+def _magic_type(data: bytes) -> str | None:
     # RIFF container: "RIFF" + 4-byte size at offset 4 + payload id at offset 8. WebP
     # (image/webp) and WebM (video/webm) both live here, so the bare "RIFF" marker below
     # would otherwise mislabel a WebP as a video/avi. Check the container id first.

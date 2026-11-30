@@ -23,14 +23,9 @@ import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
 
-import epilepsy_warning
 from epilepsy_warning import AnalysisOptions, AnalysisResult, analyze_file
 from epilepsy_warning.errors import AnalysisTimeoutError
-
-if TYPE_CHECKING:
-    from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -42,17 +37,17 @@ class MediaItem:
     data: bytes
     kind: str = "upload"  # "upload" | "url"
     filename: str = ""
-    url: Optional[str] = None
+    url: str | None = None
     # The sniffed media type (``image/gif``, ``video/mp4``, …) — the *sniff*, not the
     # URL extension (``01_sources.md`` §5 gotcha). Carried so the analysis temp file is
     # written with the correct extension: imageio's ffmpeg backend refuses to open media
     # under an unknown extension such as ``.bin`` (tenor's mp4/webm are fetched to a
     # ``.bin`` temp and would otherwise fail with "Could not find a backend").
-    content_type: Optional[str] = None
+    content_type: str | None = None
     # The pasted link a URL-kind media was mined from, when it came from crawling an
     # embed page (``""``/``None`` for direct uploads). Lets the bot treat the media
     # renditions of one pasted link as a single unit when reporting a trigger.
-    source_url: Optional[str] = None
+    source_url: str | None = None
 
     def source(self) -> str:
         """A short, human-readable label for telemetry/embeds."""
@@ -71,12 +66,12 @@ class MediaVerdict:
     triggering: bool = False
     matched_cache: bool = False  # bot-global known-triggering index
     skipped_override: bool = False  # per-guild override
-    result: Optional[AnalysisResult] = None
-    error: Optional[str] = None
+    result: AnalysisResult | None = None
+    error: str | None = None
     digest: str = ""  # blake2b-512 of the raw bytes, for logging/telemetry
 
     @property
-    def analysis(self) -> Optional[AnalysisResult]:
+    def analysis(self) -> AnalysisResult | None:
         """The library result for this media (or ``None`` if skipped/errored)."""
         return self.result
 
@@ -97,8 +92,8 @@ class ScanPolicy:
 async def analyze(
     item: MediaItem,
     *,
-    policy: Optional[ScanPolicy] = None,
-) -> Optional[AnalysisResult]:
+    policy: ScanPolicy | None = None,
+) -> AnalysisResult | None:
     """Detect ``item`` and return the library result, or ``None`` if it could not run.
 
     Writes the bytes to a temp file and calls ``analyze_file`` (covers both video and
@@ -108,7 +103,7 @@ async def analyze(
     """
     policy = policy or ScanPolicy()
 
-    async def _run(path: str) -> Optional[AnalysisResult]:
+    async def _run(path: str) -> AnalysisResult | None:
         coro = asyncio.to_thread(
             analyze_file,
             path,
@@ -117,7 +112,7 @@ async def analyze(
         try:
             async with asyncio.timeout(policy.analysis_timeout_seconds):
                 return await coro
-        except (AnalysisTimeoutError, asyncio.TimeoutError) as exc:
+        except (TimeoutError, AnalysisTimeoutError) as exc:
             logger.warning("Analysis timeout for %s: %s", item.source(), exc)
             return None
         except Exception as exc:  # noqa: BLE001 - report and treat as non-triggering

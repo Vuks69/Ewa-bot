@@ -29,7 +29,7 @@ import logging
 import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +77,7 @@ class GuildConfig:
     """Everything configured for one guild."""
 
     enabled: bool = True
-    log_channel_id: Optional[int] = None
+    log_channel_id: int | None = None
     admin_roles: set[int] = field(default_factory=set)
     bypass_roles: set[int] = field(default_factory=set)
     override: set[str] = field(default_factory=set)
@@ -96,7 +96,7 @@ class GuildConfig:
         return data
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "GuildConfig":
+    def from_dict(cls, data: dict[str, Any]) -> GuildConfig:
         actions_raw = data.get("actions", {}) or {}
         actions = ActionFlags(
             delete=bool(actions_raw.get("delete", False)),
@@ -124,7 +124,7 @@ class GuildConfig:
         )
 
 
-def _as_id(value: Any) -> Optional[int]:
+def _as_id(value: Any) -> int | None:
     if value is None or value == "":
         return None
     try:

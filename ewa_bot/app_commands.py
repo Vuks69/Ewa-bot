@@ -41,7 +41,7 @@ from __future__ import annotations
 import datetime as _dt
 import io
 import logging
-from typing import Iterable, Optional, Union
+from collections.abc import Iterable
 
 import discord
 from discord import app_commands as ac
@@ -77,7 +77,7 @@ def _bot(interaction: discord.Interaction) -> EwaBot:
     return bot
 
 
-def _member(interaction: discord.Interaction) -> Optional[discord.Member]:
+def _member(interaction: discord.Interaction) -> discord.Member | None:
     """The invoking member, or ``None`` if the command ran outside a guild.
 
     ``Interaction`` has no ``member`` attribute in discord.py >= 2.x; the invoker is
@@ -89,7 +89,7 @@ def _member(interaction: discord.Interaction) -> Optional[discord.Member]:
     return user if isinstance(user, discord.Member) else None
 
 
-def _authorized(interaction: discord.Interaction) -> Optional[bool]:
+def _authorized(interaction: discord.Interaction) -> bool | None:
     """``True``/``False`` if the invoker is authorized; ``None`` if not a guild member."""
     from .permissions import can_configure
 
@@ -181,7 +181,7 @@ def _role_options(
 
 
 def _channel_options(
-    guild: discord.Guild, current_id: Optional[int]
+    guild: discord.Guild, current_id: int | None
 ) -> list[discord.SelectOption]:
     """Text-channel options the bot can view (threads excluded), most significant first."""
     channels = [
@@ -232,7 +232,7 @@ class SetupConfigView(discord.ui.LayoutView):
         self.bot = bot
         self.guild = guild
         self._invoker_id = invoker_id
-        self._message: Optional[discord.Message] = None
+        self._message: discord.Message | None = None
         # Set once the editor is replaced by a terminal result (Apply/Cancel/fail) so the
         # timeout path does not re-edit a message that already carries the result.
         self._finished = False
@@ -313,7 +313,7 @@ class SetupConfigView(discord.ui.LayoutView):
     def _add_setting(
         self,
         container: discord.ui.Container,
-        select: Optional[discord.ui.Select],
+        select: discord.ui.Select | None,
         label: str,
         description: str,
     ) -> None:
@@ -328,7 +328,7 @@ class SetupConfigView(discord.ui.LayoutView):
         placeholder: str,
         current_ids: Iterable[int],
         fallback: str,
-    ) -> Optional[discord.ui.Select]:
+    ) -> discord.ui.Select | None:
         options = _role_options(self.guild, current_ids)
         if len(options) > _MAX_SELECT_OPTIONS:
             # Too many roles for one dropdown: show the current selection as a disabled
@@ -352,8 +352,8 @@ class SetupConfigView(discord.ui.LayoutView):
         )
 
     def _channel_select(
-        self, placeholder: str, current_id: Optional[int]
-    ) -> Optional[discord.ui.Select]:
+        self, placeholder: str, current_id: int | None
+    ) -> discord.ui.Select | None:
         options = _channel_options(self.guild, current_id)
         if len(options) > _MAX_SELECT_OPTIONS:
             channel = self.guild.get_channel(current_id)
@@ -551,7 +551,7 @@ class SetupConfigView(discord.ui.LayoutView):
                     if item.is_dispatchable():
                         item.disabled = True
                 await self._message.edit(view=self)
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - best-effort re-render; a deleted message is expected after timeout
             pass
         await super().on_timeout()
 
@@ -680,7 +680,7 @@ async def log_clear(interaction: discord.Interaction) -> None:
     description="Add a role that may configure; with no argument, clears the set.",
 )
 async def admin_add(
-    interaction: discord.Interaction, role: Optional[discord.Role] = None
+    interaction: discord.Interaction, role: discord.Role | None = None
 ) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
@@ -946,7 +946,7 @@ class ReportFalsePositiveView(discord.ui.View):
 
 
 def _now_iso() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # --- overrides -----------------------------------------------------------
@@ -1093,9 +1093,9 @@ async def _resolve_media_digests(
     interaction: discord.Interaction,
     *,
     bot: EwaBot,
-    hash_value: Optional[str] = None,
-    url: Optional[str] = None,
-    attachment: Optional[discord.Attachment] = None,
+    hash_value: str | None = None,
+    url: str | None = None,
+    attachment: discord.Attachment | None = None,
 ) -> list[tuple[str, str]]:
     """Resolve override inputs to ``(digest, source)`` pairs (``02_config.md`` §6).
 
@@ -1146,11 +1146,10 @@ async def _resolve_media_digests(
 )
 async def check_override(
     interaction: discord.Interaction,
-    hash: Optional[str] = None,
-    url: Optional[str] = None,
-    attachment: Optional[discord.Attachment] = None,
+    hash: str | None = None,
+    url: str | None = None,
+    attachment: discord.Attachment | None = None,
 ) -> None:
-    from . import media as media_module
 
     # Permissive: it only reads config (``03_telemetry.md`` §4.1).
     bot = _bot(interaction)
@@ -1184,9 +1183,9 @@ async def check_override(
 )
 async def add_override(
     interaction: discord.Interaction,
-    hash: Optional[str] = None,
-    url: Optional[str] = None,
-    attachment: Optional[discord.Attachment] = None,
+    hash: str | None = None,
+    url: str | None = None,
+    attachment: discord.Attachment | None = None,
 ) -> None:
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
@@ -1234,11 +1233,10 @@ async def add_override(
 )
 async def remove_override(
     interaction: discord.Interaction,
-    hash: Optional[str] = None,
-    url: Optional[str] = None,
-    attachment: Optional[discord.Attachment] = None,
+    hash: str | None = None,
+    url: str | None = None,
+    attachment: discord.Attachment | None = None,
 ) -> None:
-    from . import media as media_module
 
     if _authorized(interaction) is not True:
         await interaction.response.send_message(
@@ -1286,8 +1284,8 @@ async def remove_override(
 )
 async def override_request(
     interaction: discord.Interaction,
-    url: Optional[str] = None,
-    attachment: Optional[discord.Attachment] = None,
+    url: str | None = None,
+    attachment: discord.Attachment | None = None,
 ) -> None:
     """Scan media and, if it triggers, post an override review to the log channel.
 
@@ -1358,7 +1356,7 @@ async def override_request(
         await interaction.followup.send("No media found.", ephemeral=True)
         return
 
-    triggering: Optional[MediaVerdict] = None
+    triggering: MediaVerdict | None = None
     for item in items:
         verdict = await bot._scan_one(item, config, guild_id)
         if verdict.triggering or verdict.matched_cache:
@@ -1419,7 +1417,7 @@ async def override_request(
 # --- registration ----------------------------------------------------------
 
 
-def commands() -> list[Union[ac.Command, ac.Group]]:
+def commands() -> list[ac.Command | ac.Group]:
     """The top-level slash commands, in registration order, for the bot to register on its
     tree. ``/config`` carries all configuration subcommands; the rest are diagnostics
     (``ping`` / ``info``) and the ``/override`` group (``add`` / ``list`` /

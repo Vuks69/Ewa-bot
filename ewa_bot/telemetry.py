@@ -16,9 +16,8 @@ import datetime as _dt
 import json
 import logging
 import os
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +26,7 @@ TELEMETRY_DIRNAME = "telemetry"
 
 
 def _now_iso() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).strftime(TIMESTAMP_FORMAT)
+    return _dt.datetime.now(_dt.UTC).strftime(TIMESTAMP_FORMAT)
 
 
 class Telemetry:

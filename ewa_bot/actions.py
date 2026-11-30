@@ -138,7 +138,7 @@ class ActionRunner:
         return False
 
     async def _mute(self, author: discord.Member) -> bool:
-        until = _dt.datetime.now(_dt.timezone.utc) + MUTE_DURATION
+        until = _dt.datetime.now(_dt.UTC) + MUTE_DURATION
         try:
             await author.timeout(until, reason="Flagged for triggering media")
         except discord.Forbidden:

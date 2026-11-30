@@ -11,7 +11,7 @@ Interactive actions (reporting a false positive) are button components on the
 from __future__ import annotations
 
 import logging
-from typing import Optional
+import math
 
 import discord
 
@@ -36,7 +36,7 @@ def trigger_embed() -> discord.Embed:
 
 def ping_embed(*, latency: float) -> discord.Embed:
     """Embed for the ``/ping`` command. Reports the gateway (WebSocket) heartbeat latency."""
-    if latency != latency:  # float('nan'): heartbeat not yet measured
+    if math.isnan(latency):  # heartbeat not yet measured (bot.latency is nan)
         value = "n/a (heartbeat not yet measured)"
     else:
         value = f"{latency * 1000:.1f} ms"
@@ -78,7 +78,7 @@ def log_embed(
     channel_link: str,
     author_id: int,
     media: str,
-    media_url: Optional[str] = None,
+    media_url: str | None = None,
     actions_run: list[str],
     footer_text: str = _LOG_FOOTER,
 ) -> discord.Embed:
@@ -112,7 +112,7 @@ def log_request_embed(
     *,
     author_id: int,
     media: str,
-    media_url: Optional[str] = None,
+    media_url: str | None = None,
     footer_text: str = _LOG_FOOTER,
 ) -> discord.Embed:
     """Embed posted to the log channel by ``/override request``: author + media line + footer.
