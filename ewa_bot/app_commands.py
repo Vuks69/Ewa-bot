@@ -228,6 +228,9 @@ class SetupConfigView(discord.ui.LayoutView):
         self.guild = guild
         self._invoker_id = invoker_id
         self._message: Optional[discord.Message] = None
+        # Set once the editor is replaced by a terminal result (Apply/Cancel/fail) so the
+        # timeout path does not re-edit a message that already carries the result.
+        self._finished = False
 
         # Pending state, seeded with the current config so untouched dropdowns are no-ops.
         self._admin_roles: set[int] = set(config.admin_roles)
@@ -479,36 +482,39 @@ class SetupConfigView(discord.ui.LayoutView):
             setattr(flags, name, name in self._actions)
         config.actions = flags
         self.bot.save_config(self.guild.id, config)
-        await self._finish(interaction, self._summary_embed(config))
+        await self._finish(
+            interaction, "Configuration saved", self._summary_text(config), 0x2ECC71
+        )
 
     async def _on_cancel(self, interaction: discord.Interaction) -> None:
-        await self._finish(
-            interaction,
-            discord.Embed(
-                title="Cancelled", description="No changes were saved.", color=0x9B59B6
-            ),
-        )
+        await self._finish(interaction, "Cancelled", "No changes were saved.", 0x9B59B6)
 
     async def _fail(self, interaction: discord.Interaction, message: str) -> None:
-        await self._finish(
-            interaction,
-            discord.Embed(title="Could not save", description=message, color=0xB00020),
-        )
+        await self._finish(interaction, "Could not save", message, 0xB00020)
 
     async def _finish(
-        self, interaction: discord.Interaction, embed: discord.Embed
+        self,
+        interaction: discord.Interaction,
+        title: str,
+        description: str,
+        colour: int,
     ) -> None:
-        # Terminal state. The original message carries the permanent v2 flag, so it can't
-        # be edited with an embed — a v2 message accepts only components. Ack with a fresh
-        # ephemeral embed, then discard the now-dead interactive view by deleting it.
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        # Terminal state. The setup message carries the permanent v2 flag, so it can never
+        # be edited to hold an embed or content -- a v2 message accepts only components
+        # (see `_instruction`). Edit it in place to a non-interactive result rendered as a
+        # TextDisplay inside an accent-coloured Container, rather than sending a new message
+        # and deleting the editor.
+        self._finished = True
+        result = discord.ui.Container(accent_colour=colour)
+        result.add_item(discord.ui.TextDisplay(f"**{title}**\n{description}"))
+        self.clear_items()
+        self.add_item(result)
         try:
-            if interaction.message is not None:
-                await interaction.message.delete()
+            await interaction.response.edit_message(view=self)
         except Exception:
-            pass
+            logger.exception("failed to edit setup message after %s", title)
 
-    def _summary_embed(self, config: GuildConfig) -> discord.Embed:
+    def _summary_text(self, config: GuildConfig) -> str:
         admin_label = (
             ", ".join(
                 f"<@&{rid}>"
@@ -517,20 +523,20 @@ class SetupConfigView(discord.ui.LayoutView):
             )
             or "none"
         )
-        return discord.Embed(
-            title="Configuration saved",
-            description="\n".join(
-                (
-                    f"Admin roles: {admin_label}",
-                    f"Bypass roles: {len(config.bypass_roles)}",
-                    f"Log channel: {'yes' if config.log_channel_id else 'none'}",
-                    f"Actions: {', '.join(config.actions.enabled()) or 'none'}",
-                )
-            ),
-            color=0x2ECC71,
+        return "\n".join(
+            (
+                f"Admin roles: {admin_label}",
+                f"Bypass roles: {len(config.bypass_roles)}",
+                f"Log channel: {'yes' if config.log_channel_id else 'none'}",
+                f"Actions: {', '.join(config.actions.enabled()) or 'none'}",
+            )
         )
 
     async def on_timeout(self) -> None:
+        if self._finished:
+            # The editor was already replaced in place by a terminal Apply/Cancel/fail
+            # result; leaving it as-is and not re-editing the v2 message again.
+            return
         try:
             if self._message is not None:
                 # Leave the view's components disabled in place (reply ephemeral is

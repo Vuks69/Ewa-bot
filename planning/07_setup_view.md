@@ -78,10 +78,11 @@ Two buttons on a second row: **Cancel** (`danger`, `custom_id="setup_cancel"`) a
   "This isn't your setup." and stop.
 * **Apply**: read each select's value(s), resolve ids via `guild.get_role` /
   `guild.get_channel`, validate (role/channel must exist), build `ActionFlags` from the
-  selected actions, save config. Then _finish (see below) posts a "Configuration
-  saved." embed and deletes this message. Admin/bypass/actions are multi-select and
+  selected actions, save config. Then _finish (see below) edits this message in place to a "Configuration
+  saved." result rendered as components. Admin/bypass/actions are multi-select and
   store their pick as a set of ints; an empty pick clears that set.
-* **Cancel**: _finish posts a "Cancelled." embed and deletes this message.
+* **Cancel**: _finish edits this message in place to a "Cancelled." result
+  rendered as components.
 * On each admin/bypass/actions change, the pending set is replaced with the current pick
   (as integers). `_sync_selects()` then calls _ack, which re-syncs every selector's shown selection to the
   pending state — via each option's `default` flag, because this fork serialises a select
@@ -94,10 +95,14 @@ Two buttons on a second row: **Cancel** (`danger`, `custom_id="setup_cancel"`) a
   post-timeout, and the message is a v2 view, so the disabled state is
   carried by setting each dispatchable item disabled before re-rendering;
   there is no message `content` to fall back on.
-* _finish(interaction, embed): the original message carries the permanent
-  `IS_COMPONENTS_V2` flag, so it cannot be edited with an embed (or `content`)
-  — a v2 message accepts only components. So _finish acks with a fresh ephemeral
-  embed and then deletes the now-dead interactive message.
+* _finish(interaction, title, description, colour): build a non-interactive
+  result -- a `Container` with an `accent_colour` holding a `TextDisplay`
+  (``**{title}**\n{description}``) -- then edit this message in place via
+  ``interaction.response.edit_message(view=self)``. The original message carries
+  the permanent `IS_COMPONENTS_V2` flag, so it can only ever be edited with
+  components -- a v2 message accepts no `content` or `embed`. The editor is
+  therefore rewritten in place: no fresh message is sent and it is not deleted.
+  `self._finished` then guards `on_timeout` so it does not re-edit the terminal message.
 
 ### The >100-option note
 
@@ -124,6 +129,6 @@ duplicated.
 * Command tree registers `setup` with no options.
 * In a guild, `/setup` sends the view (top-level instruction `TextDisplay` +
   settings containers); the invoker's per-setting toggle re-renders in place via
-  `edit_message(view=self)`, Apply/Cancel post a fresh embed and delete the view,
+  `edit_message(view=self)`, Apply/Cancel edit the message in place to a terminal result,
   and a non-invoker's click is rejected.
 * A guild with >100 roles shows the disabled admin/bypass dropdowns + note.
