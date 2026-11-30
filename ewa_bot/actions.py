@@ -48,52 +48,43 @@ class ActionRunner:
 
         Actions blocked by a permission/hierarchy gate are logged with their reason
         (``05_actions.md`` §7) rather than silently skipped.
+
+        The ordered ``(name, perform, target)`` table below is the only place the action
+        set and its execution order are declared; :meth:`_execute` shares the
+        gate+run+log logic for every row, so adding an action is one table entry, not a
+        copied block (``05_actions.md`` §4/§7).
         """
+        steps = [
+            ("delete", self._delete, "message"),
+            ("send_warning", self._send_warning, "message"),
+            ("send_warning_private", self._send_warning_private, "author"),
+            ("mute", self._mute, "author"),
+            ("kick", self._kick, "author"),
+            ("ban", self._ban, "author"),
+        ]
         actions_run: list[str] = []
-
-        if self.actions.delete:
-            reason = self.permissions.skip_reason("delete", author)
-            if not reason and await self._delete(message):
-                actions_run.append("delete")
-            elif reason:
-                logger.info("action skipped (delete): %s", reason)
-
-        if self.actions.send_warning:
-            reason = self.permissions.skip_reason("send_warning", author)
-            if not reason and await self._send_warning(message):
-                actions_run.append("send_warning")
-            elif reason:
-                logger.info("action skipped (send_warning): %s", reason)
-
-        if self.actions.send_warning_private:
-            reason = self.permissions.skip_reason("send_warning_private", author)
-            if not reason and await self._send_warning_private(author):
-                actions_run.append("send_warning_private")
-            elif reason:
-                logger.info("action skipped (send_warning_private): %s", reason)
-
-        if self.actions.mute:
-            reason = self.permissions.skip_reason("mute", author)
-            if not reason and await self._mute(author):
-                actions_run.append("mute")
-            elif reason:
-                logger.info("action skipped (mute): %s", reason)
-
-        if self.actions.kick:
-            reason = self.permissions.skip_reason("kick", author)
-            if not reason and await self._kick(author):
-                actions_run.append("kick")
-            elif reason:
-                logger.info("action skipped (kick): %s", reason)
-
-        if self.actions.ban:
-            reason = self.permissions.skip_reason("ban", author)
-            if not reason and await self._ban(author):
-                actions_run.append("ban")
-            elif reason:
-                logger.info("action skipped (ban): %s", reason)
-
+        for name, perform, target in steps:
+            if await self._execute(name, perform, target, message, author):
+                actions_run.append(name)
         return actions_run
+
+    async def _execute(
+        self, name: str, perform, target: str, message: discord.Message, author
+    ) -> bool:
+        """Gate, run, and log one action; return True if it ran.
+
+        Shared by every row of :meth:`run`. ``perform`` is the action's bound method;
+        ``target`` selects which of ``run``'s inputs it operates on (``message`` or
+        ``author``). The gate always uses ``author`` (``05_actions.md`` §3/§6).
+        """
+        if not getattr(self.actions, name):
+            return False
+        receiver = message if target == "message" else author
+        reason = self.permissions.skip_reason(name, author)
+        if reason:
+            logger.info("action skipped (%s): %s", name, reason)
+            return False
+        return await perform(receiver)
 
     # --- individual actions (already permission-gated by the caller) ---
 
@@ -138,41 +129,53 @@ class ActionRunner:
         return False
 
     async def _mute(self, author: discord.Member) -> bool:
-        until = _dt.datetime.now(_dt.UTC) + MUTE_DURATION
-        try:
-            await author.timeout(until, reason="Flagged for triggering media")
-        except discord.Forbidden:
-            logger.debug("No permission to mute; skipping")
-        except discord.NotFound:
-            logger.debug("Member no longer in guild; skipping")
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("mute failed: %s", exc)
-        else:
-            return True
-        return False
+        # A timed mute takes an absolute deadline; kick/ban take only a reason. Shared by
+        # the three member mutations below (``05_actions.md`` §4) so the boilerplate lives
+        # in one place.
+        return await self._member_mutation(
+            author,
+            op="timeout",
+            reason_until=MUTE_DURATION,
+            no_perm_msg="No permission to mute",
+        )
 
     async def _kick(self, author: discord.Member) -> bool:
-        try:
-            await author.kick(reason="Flagged for triggering media")
-        except discord.Forbidden:
-            logger.debug("No permission to kick; skipping")
-        except discord.NotFound:
-            logger.debug("Member no longer in guild; skipping")
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("kick failed: %s", exc)
-        else:
-            return True
-        return False
+        return await self._member_mutation(
+            author, op="kick", no_perm_msg="No permission to kick"
+        )
 
     async def _ban(self, author: discord.Member) -> bool:
+        return await self._member_mutation(
+            author, op="ban", no_perm_msg="No permission to ban"
+        )
+
+    async def _member_mutation(
+        self,
+        author: discord.Member,
+        *,
+        op: str,
+        reason_until: _dt.timedelta | None = None,
+        no_perm_msg: str,
+    ) -> bool:
+        """Apply ``timeout``/``kick``/``ban`` to ``author`` as one gated operation.
+
+        The three mutations share the same exception handling (``05_actions.md`` §5/§6), so
+        they funnel here — deleting a new action is a one-line change in :meth:`run`.
+        """
         try:
-            await author.ban(reason="Flagged for triggering media")
+            if op == "timeout":
+                await author.timeout(
+                    _dt.datetime.now(_dt.UTC) + reason_until,
+                    reason="Flagged for triggering media",
+                )
+            else:
+                await getattr(author, op)(reason="Flagged for triggering media")
         except discord.Forbidden:
-            logger.debug("No permission to ban; skipping")
+            logger.debug("%s; skipping", no_perm_msg)
         except discord.NotFound:
             logger.debug("Member no longer in guild; skipping")
         except Exception as exc:  # noqa: BLE001
-            logger.warning("ban failed: %s", exc)
+            logger.warning("%s failed: %s", op, exc)
         else:
             return True
         return False
