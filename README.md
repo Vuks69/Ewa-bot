@@ -102,8 +102,9 @@ Overrides live under a single `/override` command group (replacing the old flat
 - `/override request [--url <url>] [--attachment <media>]` — scan media (URL or
   attachment only; if neither is given, the replied-to message's media) and, if it
   triggers, post an override review request to the log channel (same log embed + staff
-  "Report false positive" button as a flag, minus the channel/actions-taken fields).
-  Ungated — anyone may run it. Does not mutate config.
+  "Report false positive" button as a flag, minus the channel/actions-taken fields). The
+  embed is titled "Request to override flagged media" and names who ran the command.
+  Ungated — anyone may run it. Does not mutate config. Acks via follow-up.
 
 Config is stored as one JSON file per guild at `data/config/<guild_id>.json`
 (schema version `1`). IDs are 64-bit snowflakes kept as JSON integers.

@@ -132,7 +132,9 @@ in-memory copy does not spread across instances.
    override review to the log channel — the same log embed + staff "Report false positive"
    button as a flag, minus the channel/actions-taken fields. Ungated and non-config-mutating:
    it never adds the hash to the overrides, so it does not skip detect for future runs, only
-   surfacing flagged media for a human review (`02_config.md` §override).
+   surfacing flagged media for a human review (`02_config.md` §override). The interaction
+   is `defer`red before the scan and the outcome delivered as a follow-up, so the slow
+   analysis can't time out the command.
 
 `→ decision`: the override is **per-guild only** (a false positive in one guild does not
 override it elsewhere). Store per-guild overrides in the config file's `actions`/a

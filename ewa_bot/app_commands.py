@@ -1297,6 +1297,10 @@ async def override_request(
     replied-to message is scanned. A trigger (or a bot-global known trigger) posts an
     override request — the same log embed + staff "Report false positive" button as a
     normal flag, but without the channel/actions-taken fields (``presentation``).
+
+    Acked with ``defer`` up front: the scan can take a while, so the interaction is
+    acknowledged immediately and the outcome is delivered as a follow-up, never via a late
+    primary response (which would 404 or time out).
     """
     from . import media as media_module
     from . import presentation
@@ -1310,6 +1314,10 @@ async def override_request(
             "Provide a URL or an attachment.", ephemeral=True
         )
         return
+
+    # Ack now so the interaction never times out while we fetch + scan (up to ~40 s). After
+    # deferring, all outcome messages come through ``followup.send``.
+    await interaction.response.defer(ephemeral=True)
 
     guild_id = interaction.guild.id
     config = bot.config_for(guild_id)
@@ -1334,7 +1342,7 @@ async def override_request(
             max_bytes=bot._policy.max_bytes,
         )
         if data is None:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "Couldn't fetch that media.", ephemeral=True
             )
             return
@@ -1347,7 +1355,7 @@ async def override_request(
         )
 
     if not items:
-        await interaction.response.send_message("No media found.", ephemeral=True)
+        await interaction.followup.send("No media found.", ephemeral=True)
         return
 
     triggering: Optional[MediaVerdict] = None
@@ -1358,21 +1366,22 @@ async def override_request(
             break
 
     if triggering is None:
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "No triggering media found.", ephemeral=True
         )
         return
 
     # Triggering: post an override review to the log channel. This is a review request, so
-    # the embed carries only the media line + footer — no origin channel, no actions taken.
+    # the embed carries only the requester + media line + footer — no origin channel, no
+    # actions taken.
     if config.log_channel_id is None:
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "No log channel configured for this guild.", ephemeral=True
         )
         return
     channel = bot.get_channel(config.log_channel_id)
     if channel is None:
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "That log channel couldn't be found.", ephemeral=True
         )
         return
@@ -1389,7 +1398,11 @@ async def override_request(
     try:
         await channel.send(
             files=files,
-            embed=presentation.log_request_embed(media=media, media_url=media_url),
+            embed=presentation.log_request_embed(
+                author_id=interaction.user.id,
+                media=media,
+                media_url=media_url,
+            ),
             view=view,
         )
     except discord.HTTPException as exc:

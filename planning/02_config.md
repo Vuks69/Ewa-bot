@@ -224,8 +224,11 @@ Overrides live under a single `/override` command group (replacing the old flat
 - `/override request [--url <url>] [--attachment <media>]` — scan media (URL or
   attachment only; if none is given, the replied-to message's media) and, if it triggers,
   post an override review request to the log channel: the same log embed + staff "Report
-  false positive" button as a normal flag, minus the channel/actions-taken fields. Ungated
-  — anyone may run it; it does not mutate config.
+  false positive" button as a normal flag, minus the channel/actions-taken fields. The log
+  embed is titled "Request to override flagged media" and names the member who ran the
+  command. Ungated — anyone may run it; it does not mutate config. Acking: the interaction
+  is `defer`red up front (the scan can take a while), then the outcome is delivered as a
+  follow-up, never a late primary response (which would 404 or time out).
 - `ewa report-fp` — **button on the #mod-log embed** (not a slash command; see
   `03_telemetry.md` §4.1 item 2): staff mark flagged media as a false positive, which adds
   the media hash to this guild's overrides. Staff-only (gated by `can_configure`).
