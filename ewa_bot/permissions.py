@@ -43,7 +43,10 @@ def can_configure(
     permissions = member.guild_permissions
     if permissions.administrator or permissions.manage_guild:
         return True
-    return bool(admin_role_ids and any(_member_has_role(member, role_id) for role_id in admin_role_ids))
+    return bool(
+        admin_role_ids
+        and any(_member_has_role(member, role_id) for role_id in admin_role_ids)
+    )
 
 
 def _member_has_role(member: Member, role_id: int) -> bool:

@@ -1364,9 +1364,7 @@ async def override_request(
             break
 
     if triggering is None:
-        await interaction.followup.send(
-            "No triggering media found.", ephemeral=True
-        )
+        await interaction.followup.send("No triggering media found.", ephemeral=True)
         return
 
     # Triggering: post an override review to the log channel. This is a review request, so
