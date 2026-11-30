@@ -54,7 +54,11 @@ ewa_bot/
   app_commands.py    # slash-command definitions (config + diagnostic /ping) + the
                       # staff-only report-fp button on the #mod-log embed;
                       # registered on bot.tree
-  config.py          # per-guild JSON load/save, settings dataclass, can_configure()
+                      # ``/setup`` editor lives in ``setup_view.py`` (split out - see note below).
+                      # ``setup_view.py`` owns the ``/setup`` Components v2 editor: the editor
+                      # state machine (pending state, select sync, v2-message edit, timeout),
+                      # decoupled from command routing so the router imports it with no cycle.
+  config.py          # per-guild JSON load/save, settings dataclass, can_configure()  Owns ``ACTION_NAMES`` (enabled-action flags) shared by the /config actions subcommands and the /setup editor.
   permissions.py     # config gate + action permission bits + role hierarchy
   media.py           # attachment vs pasted-URL classification; media URL sniffing
   scan.py            # thin wrapper: analyze_file(path, AnalysisOptions(quick=True))

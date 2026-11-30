@@ -72,6 +72,18 @@ class ActionFlags:
         return not any(self.__dict__.values())
 
 
+# The enabled action flags, in a stable order (mirrors ``ActionFlags`` field order).
+# Shared by the ``/config actions`` subcommands and the ``/setup`` editor.
+ACTION_NAMES: tuple[str, ...] = (
+    "delete",
+    "send_warning",
+    "send_warning_private",
+    "mute",
+    "kick",
+    "ban",
+)
+
+
 @dataclass
 class GuildConfig:
     """Everything configured for one guild."""
