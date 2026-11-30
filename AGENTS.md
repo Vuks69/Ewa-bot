@@ -29,6 +29,17 @@ Full context: `planning/00_init.md`. Authoritative decisions: `04_architecture.m
 - Local: `uv sync` then `uv run python -m ewa_bot.main`. Container builds **frozen**:
   `uv sync --frozen`.
 
+## Linting
+
+- **Run `uvx ruff check` after every change and commit when it is clean.** It is also in the
+  justfile as `just ruff-check`. This repo has **no `[tool.ruff]` config**, so ruff runs
+  against its own defaults; keep the output clean. For the style fixes this repo uses, also
+  run `uvx ruff format .` so diffs stay small.
+- This applies to **code blocks in documentation** too (markdown). If you add or edit a
+  Python code block in `AGENTS.md` or `planning/*.md`, that snippet should still pass
+  `ruff check` — ruff only lints real `.py` files, so verify doc snippets by hand or by
+  copying them into a temp file.
+
 ## Dependencies
 
 - **`discord.py >= 2.6.0`** — framework (slash commands, gateway delivery, HTTP fetches).
