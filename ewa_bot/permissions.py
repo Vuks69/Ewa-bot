@@ -84,61 +84,57 @@ class PermissionContext:
         return bool(bit.value & self.channel_permissions().value)
 
 
+# Permission bits for the moderation actions (``05_actions.md`` §2). Mute is the modern
+# ``MODERATE_MEMBERS`` (1<<40), not the legacy voice ``MUTE_MEMBERS`` (1<<22).
+MANAGE_MESSAGES = Permissions(manage_messages=True)
+SEND_MESSAGES = Permissions(send_messages=True)
+MODERATE_MEMBERS = Permissions(moderate_members=True)
+KICK_MEMBERS = Permissions(kick_members=True)
+BAN_MEMBERS = Permissions(ban_members=True)
+
+
+@dataclass(frozen=True)
+class _ActionSpec:
+    """Gate for one moderation action (``05_actions.md`` §2/§3).
+
+    ``bit`` is the permission flag that governs the action (``None`` when no bit governs
+    it — e.g. DMing, which Discord only blocks at send time); ``missing`` is the reason
+    text returned when the bot lacks the bit; ``needs_hierarchy`` is True only for the
+    role-restricted actions (mute/kick/ban).
+    """
+
+    bit: Permissions | None
+    missing: str
+    needs_hierarchy: bool = False
+
+
+# The moderation gate, in one place. Message actions gate on the bit only, because
+# Manage Messages / Send Messages do not obey the role hierarchy; mute/kick/ban additionally
+# require the bot's role to sit above the target's. ``send_warning_private`` has no
+# governing bit — Discord privacy blocks it only at send time (caught in actions.py).
+ACTION_SPECS: dict[str, _ActionSpec] = {
+    "delete": _ActionSpec(MANAGE_MESSAGES, "bot lacks MANAGE_MESSAGES"),
+    "send_warning": _ActionSpec(SEND_MESSAGES, "bot lacks SEND_MESSAGES"),
+    "send_warning_private": _ActionSpec(None, ""),
+    "mute": _ActionSpec(MODERATE_MEMBERS, "bot lacks MODERATE_MEMBERS", True),
+    "kick": _ActionSpec(KICK_MEMBERS, "bot lacks KICK_MEMBERS", True),
+    "ban": _ActionSpec(BAN_MEMBERS, "bot lacks BAN_MEMBERS", True),
+}
+
+
 class ActionPermissions:
     """Evaluate the permission+hierarchy gate for each action."""
 
     def __init__(self, context: PermissionContext) -> None:
         self._ctx = context
 
-    def delete(self, author: Member) -> bool:
-        # Deleting another user's message needs only MANAGE_MESSAGES; Manage Messages
-        # does NOT obey the role hierarchy (topics/permissions). No hierarchy check.
-        return self._ctx.has_bit(Permissions(manage_messages=True))
-
-    def send_warning(self) -> bool:
-        return self._ctx.has_bit(Permissions(send_messages=True))
-
-    def send_warning_private(self) -> bool:
-        # No permission bit governs DMing; Discord privacy may still block it, caught at
-        # send time by actions.py.
-        return True
-
-    def mute(self, author: Member) -> bool:
-        return self._ctx.has_bit(
-            Permissions(moderate_members=True)
-        ) and self._ctx.ranked_above(author)
-
-    def kick(self, author: Member) -> bool:
-        return self._ctx.has_bit(
-            Permissions(kick_members=True)
-        ) and self._ctx.ranked_above(author)
-
-    def ban(self, author: Member) -> bool:
-        return self._ctx.has_bit(
-            Permissions(ban_members=True)
-        ) and self._ctx.ranked_above(author)
-
     def skip_reason(self, action: str, author: Member) -> str:
         """Why ``action`` was blocked ("" when allowed). Drives the ``05_actions.md`` §7
-        skip log so a blocked action is never silently swallowed. Keeps the reason in one
-        place; couples to the bool gates above."""
-        if action == "delete":
-            return "" if self.delete(author) else "bot lacks MANAGE_MESSAGES"
-        if action == "send_warning":
-            return "" if self.send_warning() else "bot lacks SEND_MESSAGES"
-        if action == "send_warning_private":
-            return ""  # send_warning_private is always gate-allowed
-        if action == "mute":
-            bit, missing = (
-                Permissions(moderate_members=True),
-                "bot lacks MODERATE_MEMBERS",
-            )
-        elif action == "kick":
-            bit, missing = Permissions(kick_members=True), "bot lacks KICK_MEMBERS"
-        else:  # ban
-            bit, missing = Permissions(ban_members=True), "bot lacks BAN_MEMBERS"
-        if not self._ctx.has_bit(bit):
-            return missing
-        if not self._ctx.ranked_above(author):
+        skip log so a blocked action is never silently swallowed. The gate is a single
+        data-driven table (``ACTION_SPECS``) instead of one method per action."""
+        spec = ACTION_SPECS[action]
+        if spec.bit is not None and not self._ctx.has_bit(spec.bit):
+            return spec.missing
+        if spec.needs_hierarchy and not self._ctx.ranked_above(author):
             return "bot below target in role hierarchy"
         return ""
