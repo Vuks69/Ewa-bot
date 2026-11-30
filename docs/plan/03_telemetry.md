@@ -139,8 +139,9 @@ in-memory copy does not spread across instances.
    analysis can't time out the command.
 
 `→ decision`: the override is **per-guild only** (a false positive in one guild does not
-override it elsewhere). Store per-guild overrides in the config file's `actions`/a
-`override` block or a small `override` field in the per-guild config file.
+override it elsewhere). Store per-guild overrides in a top-level `override` field of the
+per-guild config file (`02_config.md` §2), mirrored into the in-memory cache for O(1)
+lookups. A hash on the override list **skips detect** for that guild.
 
 `→ decision`: **who can act?** Staff-only. The button is gated by the same configure
 permission check as the config commands (`02_config.md` §3); a non-staff clicker is told

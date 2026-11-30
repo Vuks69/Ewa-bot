@@ -7,7 +7,7 @@ routing and the lighter views.
 
 The view opens a message showing the guild's current settings as editable dropdowns
 (admin role, bypass role, log channel, actions) plus Cancel/Apply buttons usable only by
-the invoker (see ``planning/07_setup_view.md``). A ``discord.ui.Select`` caps at 100
+the invoker (see ``docs/plan/07_setup_view.md``). A ``discord.ui.Select`` caps at 100
 options, so any setting whose dropdown would exceed that is shown disabled with a pointer
 to its dedicated command.
 
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #
-# ``/setup`` is a Components v2 message view (see ``planning/07_setup_view.md``), not a
+# ``/setup`` is a Components v2 message view (see ``docs/plan/07_setup_view.md``), not a
 # parameter command. It opens a message showing the guild's current settings as editable
 # dropdowns, with Cancel/Apply buttons usable only by the invoker. A ``discord.ui.Select``
 # caps at 100 options, so any setting whose dropdown would exceed that is shown disabled

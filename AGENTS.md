@@ -1,7 +1,7 @@
 # AGENTS.md — ewa-bot
 
 Conventions for agents working in this repo. This is a **plan-first** repo: every
-implementation decision is recorded in `planning/`. When you change behaviour, update the
+implementation decision is recorded in `docs/plan/`. When you change behaviour, update the
 relevant planning doc alongside the code.
 
 ## Commit messages
@@ -17,7 +17,7 @@ the [`epilepsy-warning`](https://github.com/Vuks69/epilepsy-warning) library. It
 Docker/Podman container, is slash-command based, and is built for minimal latency from
 message receipt to verdict/action.
 
-Full context: `planning/00_init.md`. Authoritative decisions: `04_architecture.md`,
+Full context: `docs/plan/00_init.md`. Authoritative decisions: `04_architecture.md`,
 `05_actions.md`; config: `02_config.md`; telemetry: `03_telemetry.md`; deps & container:
 `06_run.md`; sources: `01_sources.md`.
 
@@ -37,7 +37,7 @@ Full context: `planning/00_init.md`. Authoritative decisions: `04_architecture.m
   clean and the layout formatted. `ruff check` enforces the style rules this repo uses;
   `ruff format` owns line layout — run it so diffs stay small.
 - This applies to **code blocks in documentation** too (markdown). If you add or edit a
-  Python code block in `AGENTS.md` or `planning/*.md`, that snippet should still pass
+  Python code block in `AGENTS.md` or `docs/plan/*.md`, that snippet should still pass
   `ruff check` — ruff only lints real `.py` files, so verify doc snippets by hand or by
   copying them into a temp file.
 
@@ -79,7 +79,7 @@ Full context: `planning/00_init.md`. Authoritative decisions: `04_architecture.m
 Short-circuit early to keep latency low:
 
 ```
-1. if message.is_bot() or message.is_webhook(): return
+1. if message.author.bot or message.webhook_id is not None: return
 2. if not config[guild].enabled: return
 3. if author in bypass_roles[guild]: return
 4. media = collect_media(message)               # attachments + sniffed pasted URLs (LAZY)
@@ -115,7 +115,7 @@ Short-circuit early to keep latency low:
 
 ## Module layout (target)
 
-Code is planned, not yet implemented — build from `planning/04_architecture.md`. Layout:
+Code is planned, not yet implemented — build from `docs/plan/04_architecture.md`. Layout:
 
 ```
 ewa_bot/
@@ -124,12 +124,15 @@ ewa_bot/
   bot.py           # event hooks + scanning pipeline
   app_commands.py  # slash commands (config + diagnostic /ping) + the staff-only
                    # report-fp button on the #mod-log embed
-  config.py        # per-guild JSON load/save, settings, can_configure()
+  config.py        # per-guild JSON load/save, settings, can_configure();
+                   # owns `ACTION_NAMES` (enabled-action flags shared by /config and /setup)
   permissions.py   # config gate + permission bits + role hierarchy
   media.py         # attachment vs pasted-URL classification; URL sniffing
   scan.py          # thin wrapper over epilepsy_warning.analyze_file
   actions.py       # delete/send_warning/send_warning_private/mute/kick/ban, permission-gated
   presentation.py  # embeds + Components v2 (LayoutView) builders
+  setup_view.py    # the `/setup` Components v2 message editor (state machine, split out
+                   # from app_commands.py; see docs/plan/07_setup_view.md)
   caching.py       # in-memory hash cache + hash()
   telemetry.py     # trigger log, false-positive log (if enabled)
   logging_config.py
@@ -156,6 +159,6 @@ ewa_bot/
 ## References
 
 - discord.py docs: **https://discordpy.readthedocs.io/en/stable/**
-- `epilepsy-warning` source (source of truth for the lib): `planning/01_sources.md`.
+- `epilepsy-warning` source (source of truth for the lib): `docs/plan/01_sources.md`.
 - Components v2 landed in discord.py v2.6.0 (`discord.ui.LayoutView`); 2.7.0 added the
   modal component classes.

@@ -21,7 +21,7 @@ Any subset of these may be configured per guild (`02_config.md` §2/§4):
 | none / log    | Log only (no action) — "debug mode".      |
 
 `→ decision`: actions are **independent** — if one cannot run, the others still run. A
-failed action is logged, not fatal (`05 §5`).
+failed action is logged, not fatal (`05_actions.md` §5).
 
 ---
 
@@ -61,12 +61,12 @@ def bot_ranked_above(member: "Member") -> bool:
 
 `→ decision`: an action requires **both** the permission bit *and* (for mute/kick/ban
 only) the bot's role sitting above the target member's highest role. **Message deletion
-(Manage Messages) and mentions (Send Messages) do not obey the role hierarchy** (Discord
+(`delete`) and `send_warning` (Send Messages) do not obey the role hierarchy** (Discord
 topics/permissions: *otherwise, permissions do not obey the role hierarchy*), so they gate
 on the bit alone. Gate each action on both before attempting it.
 
 `→ decision`: for the guild-level actions (mute/kick/ban) compute the hierarchy against
-`guild.me`; for `delete` and `mention` also verify the *channel* (an action in a channel
+`guild.me`; for `delete` and `send_warning` also verify the *channel* (an action in a channel
 where the bot lacks the bit — e.g. a forum post vs. the main channel — must be skipped).
 
 ---
@@ -97,7 +97,6 @@ run_actions(message, verdict):
   embed** — the flagged message is deleted before anyone can act, so the button rides
   on the log embed (its own request), not the trigger embed (`04_architecture.md` §7).
   The embed is built by `presentation.py`.
-   The embed is built by `presentation.py`.
 - **send_warning_private** — `await author.send(...)`. No permission bit, but see §6.
 - **mute/kick/ban** — `await member.timeout(...)` / `member.kick()` / `member.ban()`.
   Requires the bit *and* hierarchy (§3).
@@ -111,11 +110,11 @@ slow the delete.
 ## 5. Edge cases that break naive code
 
 ⚠ gotcha — **role hierarchy applies only to kick, ban, and role/nickname operations**,
-NOT to message deletion or mentions. Discord's topics/permissions state *otherwise,
+NOT to message deletion or `send_warning`. Discord's topics/permissions state *otherwise,
 permissions do not obey the role hierarchy*: a member with `MANAGE_MESSAGES` but a
 *higher* role than the bot **can** still have their messages deleted. Gate only
-mute/kick/ban on `bot_ranked_above(member)` as well as the bit; delete and mention gate
-on the bit alone.
+mute/kick/ban on `bot_ranked_above(member)` as well as the bit; `delete` and `send_warning`
+gate on the bit alone.
 
 ⚠ gotcha — **channel overwrites:** an explicit deny (or ungranted allow) overrides the
 role's default bit. `channel.permissions_for(bot)` applies the `compute_permissions`
@@ -123,7 +122,7 @@ algorithm including overwrites — use it, not the raw flags. Test against a gui
 deny overwrite before shipping mute/kick/ban (`02_config.md` §8).
 
 ⚠ gotcha — **delete of a bot/webhook message:** skip the whole pipeline for
-`message.is_bot()`/webhooks (`04_architecture.md` §3 step 1); they are not "members".
+`message.author.bot`/`message.webhook_id` (`04_architecture.md` §3 step 1); they are not "members".
 
 ⚠ gotcha — **message already gone:** the message may have been deleted/edited between
 detection and action. Catch `NotFound`/`Forbidden` on delete and treat it as handled
@@ -159,7 +158,7 @@ with any remaining actions. Never let a failed send_warning_private fail delete/
 If the bot lacks the bits/hierarchy for *every* configured action (or none are
 configured), the trigger is still logged (`03_telemetry.md` §5) but nothing is acted on.
 
-`→ decision`: if `mention`/`delete` are configured but the bot is permission-blocked, log a
+`→ decision`: if `send_warning`/`delete` are configured but the bot is permission-blocked, log a
 `action_skipped` entry with the reason (missing bit / hierarchy / overwrite) so an admin
 can see why moderation did not occur. Do **not** silently swallow — this is the failure
 mode worth alerting on.

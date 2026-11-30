@@ -465,12 +465,12 @@ Decision-relevant points:
   JSON file per guild id, in the mounted volume (§6); fields = log channel id, trigger
   actions (any subset), bypass role ids, optional admin role id. A future DB layer can
   be added on top, but keep the on-disk format as the single source of truth.
-- `→ decision` (media hashing) — cheap and worth it. Compute a fast hash (e.g. sha1 of
-  the raw attachment bytes) as a first layer: if the hash matches a per-guild
-  override or a prior triggering entry, skip the full detect; otherwise run detect.
-  This also implements per-guild false-positive overrides. Confirm the cost/benefit
-  empirically — hashing is fast, but the real question is whether detect is slow
-  enough that the cache hit matters (measure, then decide the cache window).
+- `→ decision` (media hashing) — cheap and worth it. Compute `blake2b-512` of the raw
+  attachment bytes as a first layer (see `03_telemetry.md` §3): if the digest matches a
+  per-guild override or the bot-global known-triggering index, skip the full detect;
+  otherwise run detect. This also implements per-guild false-positive overrides. Confirm
+  the cost/benefit empirically — hashing is fast, but the real question is whether detect
+  is slow enough that the cache hit matters (measure, then decide the cache window).
 - Telemetry env flag `TELEMETRY_ENABLED` default false (from the plan). If enabled:
   - Log all triggering media in the mounted data dir. For **URL media**, Discord CDN
     URLs can 404 quickly; store the **file hash** (and filename/URL as best-effort

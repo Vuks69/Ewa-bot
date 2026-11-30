@@ -25,7 +25,7 @@ Detection is a **safety aid, not a medical device**. The embeds the bot posts
 carry only factual detection output (verdict + library `.warnings`) and never an
 authoritative medical claim.
 
-See the authoritative design in [`planning/`](./planning) (this is a
+See the authoritative design in [`docs/plan/`](./docs/plan) (this is a
 plan-first repo).
 
 ## Layout
@@ -111,7 +111,7 @@ Overrides live under a single `/override` command group (replacing the old flat
   Ungated — anyone may run it. Does not mutate config. Acks via follow-up.
 
 Config is stored as one JSON file per guild at `data/config/<guild_id>.json`
-(schema version `1`). IDs are 64-bit snowflakes kept as JSON integers.
+(schema version `2`). IDs are 64-bit snowflakes kept as JSON integers.
 
 ## Data & persistence
 
@@ -138,7 +138,7 @@ docker run -d --name ewa-bot \
   ewa-bot
 ```
 
-See [`planning/06_run.md`](./planning/06_run.md).
+See [`docs/plan/06_run.md`](./docs/plan/06_run.md).
 
 ## Intents & permissions
 
@@ -150,7 +150,9 @@ See [`planning/06_run.md`](./planning/06_run.md).
 - **Bot role** needs at least `VIEW_CHANNEL`, `SEND_MESSAGES`, `MANAGE_MESSAGES`,
   `MODERATE_MEMBERS` (mute — the modern timed-out permission, *not* legacy
   `MUTE_MEMBERS`), `KICK_MEMBERS`, `BAN_MEMBERS`. The bot's role must sit above
-  the target members' highest role for delete/mute/kick/ban.
+  the target members' highest role for mute/kick/ban — but **not** for delete
+  (`MANAGE_MESSAGES`) or `send_warning` (`SEND_MESSAGES`), which ignore role
+  hierarchy (`docs/plan/05_actions.md`).
 
 ## License
 

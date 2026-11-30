@@ -32,26 +32,29 @@ are safe. All Discord IDs are **snowflakes (64-bit)**.
   "admin_roles": [111111111111111111, 222222222222222222],
   "bypass_roles": [111111111111111111, 222222222222222222],
   "log_channel_id": 333333333333333333,
+  "override": ["<hex>", "..."],
   "actions": {
     "delete": true,
     "send_warning": false,
     "send_warning_private": false,
     "mute": false,
-    "kick": false
+    "kick": false,
+    "ban": false
   }
 }
 ```
 
 ### Field reference
 
-| Field            | Type              | Required | Default | Meaning |
-| ---------------- | ----------------- | -------- | ------- | ------- |
-| `schema_version` | int               | yes      | 1       | Schema revision for forward-compatible migrations. |
-| `enabled`        | bool              | no       | `true`  | Toggle scanning for the guild without wiping config. |
-| `admin_roles`    | int[]             | no       | `[]`    | Role IDs that may also configure this guild. A member holding **any** of them is authorized (see `02_config.md` §3). `[]` → fall back to Administrator / MANAGE_GUILD. |
-| `bypass_roles`   | int[]             | no       | `[]`    | Role IDs whose members are scanned by no one (bypass filter). |
-| `log_channel_id` | int \| null       | no       | `null`  | Where triggers are logged. `null` → log in-channel if configured. |
-| `actions`        | object of bools   | no       | all false | Any subset enabled = the actions run on a trigger. See §4. |
+| Field            | Type              | Required | Default  | Meaning |
+| ---------------- | ----------------- | -------- | -------- | ------- |
+| `schema_version` | int               | yes      | `2`      | Schema revision for forward-compatible migrations. Written as `2` on save (`02_config.md` §7). |
+| `enabled`        | bool              | no       | `true`   | Toggle scanning for the guild without wiping config. |
+| `admin_roles`    | int[]             | no       | `[]`     | Role IDs that may also configure this guild. A member holding **any** of them is authorized (see `02_config.md` §3). `[]` → fall back to Administrator / MANAGE_GUILD. |
+| `bypass_roles`   | int[]             | no       | `[]`     | Role IDs whose members are scanned by no one (bypass filter). |
+| `log_channel_id` | int \| null       | no       | `null`   | Where the mod-log embed is posted. `null` → log in-channel if configured. |
+| `override`       | string[]          | no       | `[]`     | Per-guild false-positive hashes (lowercase hex). A digest here **skips detect** for this guild (see `03_telemetry.md` §4). |
+| `actions`        | object of bools   | no       | all false | Any subset of `delete`/`send_warning`/`send_warning_private`/`mute`/`kick`/`ban` enabled = the actions run on a trigger. No flags set = log-only. See §4. |
 
 `→ decision`: `actions` is a **boolean object**, not a list, so "any combo" is a matter
 of setting the relevant flags. The `"none"` / log-only case is simply *no action flags

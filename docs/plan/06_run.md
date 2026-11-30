@@ -126,7 +126,7 @@ __pycache__
 *.pyc
 .git
 .github
-planning
+docs/plan
 tests
 *.prof
 data/

@@ -89,7 +89,7 @@ lives in `scan.py` — not as a method on `EwaBot` — so it is tested without a
 
 ```
 on_message(message):
-  1. if message.is_bot() or message.is_webhook(): return
+  1. if message.author.bot or message.webhook_id is not None: return
   2. if not config[guild].enabled: return
   3. if author in bypass_roles[guild]: return
   4. media = collect_media(message)              # §5 (LAZY)
@@ -101,13 +101,13 @@ on_message(message):
 `scan_media(media)`:
 ```
   bytes = await fetch(media)                      # attach bytes or sniffed URL
-  digest = hash(bytes)                            # 03_telemetry.md §3
-  if digest in override[guild]: return SKIP      # known false positive
-  if digest in triggering_cache[guild]:
-      return RECALL_PRIOR                         # trust prior, still run actions
+  digest = hash(bytes)                            # 03_telemetry.md §3 (blake2b-512)
+  if digest in override[guild]: return SKIP       # per-guild known false positive
+  if digest in global_triggers:                    # bot-global known-bad -> trust prior, still run actions
+      return RECALL_PRIOR
   result = analyze_file(temp, quick=True)         # 01_sources.md §2
   if result.is_triggering:
-      triggering_cache[guild].add(digest)
+      global_triggers.add(digest)                 # remember: bot-global, separate file (03_telemetry.md §4.1)
       return TRIGGERING(result)
   return SAFE
 ```

@@ -12,6 +12,11 @@ It should be well-suited to running in a Docker/Podman container. It needs to us
   - mute
   - kick
   - nothing (log only/debug mode)
+
+  Canonical action keys (used throughout the planning docs and the code): `delete`,
+  `send_warning` (in-channel mention/reply), `send_warning_private` (DM), `mute`, `kick`,
+  `ban`. "mention user" and "DM user" above map to `send_warning` and `send_warning_private`
+  respectively (see `GLOSSARY.md`).
 - analysis of media URLs (how to determine if URL that would embed a GIF or video in discord will give us the file as well? how to determine if it's not a media url?)
 - analysis of direct file uploads via discord (is MESSAGE_CONTENT enough for that?)
 
