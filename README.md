@@ -89,7 +89,7 @@ command group with subcommand groups:
 
 Overrides live under a single `/override` command group (replacing the old flat
 `list-overrides` / `check-override` / `remove-override` names, with a new `add` to match
-`remove`):
+`remove`, and `/override request` to request a staff review):
 
 - `/override list` — list this guild's overrides (paginated, ◀/▶ + page select). Gated.
 - `/override check [--hash <hex>] [--url <url>] [--attachment <media>]` — check whether a
@@ -99,6 +99,11 @@ Overrides live under a single `/override` command group (replacing the old flat
   message's media. Gated. Idempotent per hash.
 - `/override remove [--hash <hex>] [--url <url>] [--attachment <media>]` — remove an
   override by hash, URL, attachment, or the replied-to message's media. Gated.
+- `/override request [--url <url>] [--attachment <media>]` — scan media (URL or
+  attachment only; if neither is given, the replied-to message's media) and, if it
+  triggers, post an override review request to the log channel (same log embed + staff
+  "Report false positive" button as a flag, minus the channel/actions-taken fields).
+  Ungated — anyone may run it. Does not mutate config.
 
 Config is stored as one JSON file per guild at `data/config/<guild_id>.json`
 (schema version `1`). IDs are 64-bit snowflakes kept as JSON integers.

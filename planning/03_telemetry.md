@@ -127,6 +127,12 @@ in-memory copy does not spread across instances.
     `TELEMETRY_ENABLED`). It is a button component, not a slash command — a slash command
     cannot target a message the bot has already deleted (`02_config.md` §6,
     `04_architecture.md` §7).
+3. **Override request (slash command).** `/override request` scans a URL or attachment
+   (if none is given, the replied-to message's media) and, if it triggers, posts an
+   override review to the log channel — the same log embed + staff "Report false positive"
+   button as a flag, minus the channel/actions-taken fields. Ungated and non-config-mutating:
+   it never adds the hash to the overrides, so it does not skip detect for future runs, only
+   surfacing flagged media for a human review (`02_config.md` §override).
 
 `→ decision`: the override is **per-guild only** (a false positive in one guild does not
 override it elsewhere). Store per-guild overrides in the config file's `actions`/a

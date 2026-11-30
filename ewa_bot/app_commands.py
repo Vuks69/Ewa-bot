@@ -19,8 +19,10 @@ now nested under it, matching the intent of each:
 The ``ping`` and ``info`` commands are diagnostics: ``ping`` reports the gateway
 heartbeat latency and ``info`` explains the bot, both ungated by
 :func:`permissions.can_configure`. The ``/override`` group manages overrides
-(``add`` / ``list`` / ``check`` / ``remove``); ``check`` is the only permissive one
-(``add`` / ``list`` / ``remove`` are gated by `can_configure`).
+(``add`` / ``list`` / ``check`` / ``remove``), all gated by `can_configure` except
+``check`` (permissive, it only reads config); ``/override request`` is ungated too, but
+instead of mutating config it scans media and, if it triggers, posts an override review
+request to the log channel (see :func:`override_request`).
 
 Slash commands are required here (not optional): they arrive via interactions and do
 *not* depend on ``MESSAGE_CONTENT``, so they pass Discord's verified privileged-intent
@@ -37,6 +39,7 @@ to register on its tree; the ``/config`` subcommands are registered as part of t
 from __future__ import annotations
 
 import datetime as _dt
+import io
 import logging
 from typing import Iterable, Optional, Union
 
@@ -46,6 +49,7 @@ from discord import app_commands as ac
 from .bot import EwaBot
 from .caching import media_hash
 from .config import ActionFlags, GuildConfig
+from .scan import MediaItem, MediaVerdict
 
 logger = logging.getLogger(__name__)
 
@@ -948,16 +952,18 @@ def _now_iso() -> str:
 # --- overrides -----------------------------------------------------------
 
 
-# Overrides are managed under a single ``/override`` command group with four direct
+# Overrides are managed under a single ``/override`` command group with five direct
 # subcommands: ``add`` (add media to the overrides), ``list`` (paginated overrides),
-# ``check`` (permissive verdict), and ``remove``. The former flat names
-# ``list-overrides`` / ``check-override`` / ``remove-override`` are now nested under it;
-# ``add`` is the new companion to ``remove``. Registered as one top-level command, like
-# ``/config``.
+# ``check`` (permissive verdict), ``remove`` (remove an override), and ``request`` (scan
+# media and post an override review to the log channel if it triggers). The former flat
+# names ``list-overrides`` / ``check-override`` / ``remove-override`` are now nested under
+# it; ``add`` is the new companion to ``remove``, and ``request`` is the companion to the
+# report-fp button. Four are gated by ``can_configure``; ``check`` and ``request`` are
+# ungated. Registered as one top-level command, like ``/config``.
 
 override = ac.Group(
     name="override",
-    description="Manage this guild's overridden media (false positives).",
+    description="Manage this guild's overridden media and request an override review.",
 )
 
 
@@ -1271,6 +1277,129 @@ async def remove_override(
     else:
         await interaction.response.send_message(
             "No media found to remove.", ephemeral=True
+        )
+
+
+@override.command(
+    name="request",
+    description="Scan media (URL or attachment) and request an override review if flagged.",
+)
+async def override_request(
+    interaction: discord.Interaction,
+    url: Optional[str] = None,
+    attachment: Optional[discord.Attachment] = None,
+) -> None:
+    """Scan media and, if it triggers, post an override review to the log channel.
+
+    Ungated like the diagnostics: anyone may run it. It does not mutate config — unlike
+    ``add``/``list``/``remove`` it is not gated by ``can_configure``. Only ``url`` /
+    ``attachment`` are accepted (not ``hash``); if neither is given, the media in the
+    replied-to message is scanned. A trigger (or a bot-global known trigger) posts an
+    override request — the same log embed + staff "Report false positive" button as a
+    normal flag, but without the channel/actions-taken fields (``presentation``).
+    """
+    from . import media as media_module
+    from . import presentation
+
+    bot = _bot(interaction)
+    if interaction.guild is None:
+        await interaction.response.send_message("Run this in a guild.", ephemeral=True)
+        return
+    if url is None and attachment is None:
+        await interaction.response.send_message(
+            "Provide a URL or an attachment.", ephemeral=True
+        )
+        return
+
+    guild_id = interaction.guild.id
+    config = bot.config_for(guild_id)
+
+    # Collect the media into MediaItems (URLs are sniffed, uploads are hashed) then scan
+    # hash-first like the message pipeline, stopping at the first trigger so we never fetch
+    # renditions we'll never analyze.
+    items: list[MediaItem] = []
+    if url:
+        async for item in media_module._sniff_url(
+            url,
+            http=bot._http,
+            timeout=bot._policy.download_timeout_seconds,
+            max_bytes=bot._policy.max_bytes,
+        ):
+            item.source_url = url
+            items.append(item)
+    else:
+        data = await media_module._fetch_attachment(
+            attachment,
+            timeout=bot._policy.download_timeout_seconds,
+            max_bytes=bot._policy.max_bytes,
+        )
+        if data is None:
+            await interaction.response.send_message(
+                "Couldn't fetch that media.", ephemeral=True
+            )
+            return
+        items.append(
+            MediaItem(
+                data=data,
+                kind="upload",
+                filename=attachment.filename or "attachment",
+            )
+        )
+
+    if not items:
+        await interaction.response.send_message("No media found.", ephemeral=True)
+        return
+
+    triggering: Optional[MediaVerdict] = None
+    for item in items:
+        verdict = await bot._scan_one(item, config, guild_id)
+        if verdict.triggering or verdict.matched_cache:
+            triggering = verdict
+            break
+
+    if triggering is None:
+        await interaction.response.send_message(
+            "No triggering media found.", ephemeral=True
+        )
+        return
+
+    # Triggering: post an override review to the log channel. This is a review request, so
+    # the embed carries only the media line + footer — no origin channel, no actions taken.
+    if config.log_channel_id is None:
+        await interaction.response.send_message(
+            "No log channel configured for this guild.", ephemeral=True
+        )
+        return
+    channel = bot.get_channel(config.log_channel_id)
+    if channel is None:
+        await interaction.response.send_message(
+            "That log channel couldn't be found.", ephemeral=True
+        )
+        return
+
+    item = triggering.item
+    media = item.source()
+    media_url = item.url if item.kind == "url" else None
+    files = (
+        [discord.File(io.BytesIO(item.data), item.filename or "media", spoiler=True)]
+        if item.kind == "upload"
+        else None
+    )
+    view = ReportFalsePositiveView(bot=bot, guild_id=guild_id, digest=triggering.digest)
+    try:
+        await channel.send(
+            files=files,
+            embed=presentation.log_request_embed(media=media, media_url=media_url),
+            view=view,
+        )
+    except discord.HTTPException as exc:
+        logger.warning("Override request post failed: %s", exc)
+        await interaction.followup.send(
+            "Posted the request, but something went wrong sending it.", ephemeral=True
+        )
+    else:
+        await interaction.followup.send(
+            "Posted an override request for review.", ephemeral=True
         )
 
 

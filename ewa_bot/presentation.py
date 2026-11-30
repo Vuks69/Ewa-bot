@@ -107,6 +107,34 @@ def log_embed(
     return embed
 
 
+def log_request_embed(
+    *,
+    media: str,
+    media_url: Optional[str] = None,
+    footer_text: str = _LOG_FOOTER,
+) -> discord.Embed:
+    """Embed posted to the log channel by ``/override request``: header + media line + footer.
+
+    Like :func:`log_embed` but carries neither the origin channel nor the actions taken —
+    the post is a staff review request, so those moderation details don't apply. The flag is
+    a factual detection output plus the "override it" footer, never a medical claim.
+    ``media_url`` is only set for pasted-URL media (rendered as ``Media: [url](url)``);
+    direct uploads show just the filename and are attached spoilered by the caller.
+    """
+    description = (
+        f"Media: [source]({media_url})"
+        if media_url
+        else f"Media: {_truncate(media)}"
+    )
+    embed = discord.Embed(
+        title="Media flagged",
+        description=description,
+        color=0xF1C409,
+    )
+    embed.set_footer(text=footer_text)
+    return embed
+
+
 def _truncate(text: str, limit: int = 1024) -> str:
     if len(text) <= limit:
         return text

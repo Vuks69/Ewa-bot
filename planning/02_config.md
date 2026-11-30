@@ -209,7 +209,7 @@ subcommands from the group.
 
 Overrides live under a single `/override` command group (replacing the old flat
 `list-overrides` / `check-override` / `remove-override` names, with a new `add` to match
-`remove`):
+`remove`, and `/override request` to request a staff review):
 - `/override list` — list this guild's overrides, paginated (◀/▶ buttons + page select).
   Gated.
 - `/override check [--hash <hex>] [--url <url>] [--attachment <media>]` — check whether a
@@ -221,6 +221,11 @@ Overrides live under a single `/override` command group (replacing the old flat
 - `/override remove [--hash <hex>] [--url <url>] [--attachment <media>]` — remove an
   override by hash, URL, or attachment; or, if none is given, by the media in the
   replied-to message. Gated.
+- `/override request [--url <url>] [--attachment <media>]` — scan media (URL or
+  attachment only; if none is given, the replied-to message's media) and, if it triggers,
+  post an override review request to the log channel: the same log embed + staff "Report
+  false positive" button as a normal flag, minus the channel/actions-taken fields. Ungated
+  — anyone may run it; it does not mutate config.
 - `ewa report-fp` — **button on the #mod-log embed** (not a slash command; see
   `03_telemetry.md` §4.1 item 2): staff mark flagged media as a false positive, which adds
   the media hash to this guild's overrides. Staff-only (gated by `can_configure`).
