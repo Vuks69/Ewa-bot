@@ -31,10 +31,11 @@ Full context: `planning/00_init.md`. Authoritative decisions: `04_architecture.m
 
 ## Linting
 
-- **Run `uvx ruff check` after every change and commit when it is clean.** It is also in the
-  justfile as `just ruff-check`. This repo has **no `[tool.ruff]` config**, so ruff runs
-  against its own defaults; keep the output clean. For the style fixes this repo uses, also
-  run `uvx ruff format .` so diffs stay small.
+- **Run `uvx ruff check` and `uvx ruff format` after every change, and commit when both are
+  clean.** Both are in the justfile as `just ruff-check` and `just format`. This repo has
+  **no `[tool.ruff]` config**, so ruff runs against its own defaults; keep the check output
+  clean and the layout formatted. `ruff check` enforces the style rules this repo uses;
+  `ruff format` owns line layout — run it so diffs stay small.
 - This applies to **code blocks in documentation** too (markdown). If you add or edit a
   Python code block in `AGENTS.md` or `planning/*.md`, that snippet should still pass
   `ruff check` — ruff only lints real `.py` files, so verify doc snippets by hand or by
