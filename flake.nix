@@ -118,6 +118,10 @@
           meta = {
             description = "Minimalistic Discord bot that scans messages for photoepilepsy-triggering media using epilepsy-warning";
             inherit version;
+            # The console-script entry point (see pyproject.toml `[project.scripts]`), so
+            # `lib.getExe ewa` in the systemd unit resolves without the deprecated
+            # "does not have meta.mainProgram" evaluation warning.
+            mainProgram = "ewa";
           };
         };
 
