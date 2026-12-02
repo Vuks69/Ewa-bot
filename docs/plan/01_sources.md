@@ -55,7 +55,8 @@ Author: Vuks69. This project's own dependency.
   the HTML page returns a Cloudflare challenge, not a package page).
   ⚠ gotcha: `pip install epilepsy-warning` will not work.
 - Local clone used for verification: `/home/vuks/src/epilepsy-warning/`
-- Version in use: **0.2.0** (declared in `pyproject.toml`).
+- The pinned version is declared in this project's `pyproject.toml` (see `06_run.md` §2);
+  verify it there before relying on it.
 
 ### Install from GitHub (via uv — there is no PyPI package)
 
@@ -68,10 +69,11 @@ uv venv --python 3.14
 uv pip install "git+https://github.com/Vuks69/epilepsy-warning@<commit-sha>"
 ```
 
-- Runtime deps (from `pyproject.toml`): `imageio>=2.31`, `imageio-ffmpeg>=0.4.9`
-  (bundles its own ffmpeg binary — no system ffmpeg needed), `numpy>=1.24`,
-  `Pillow>=10.0`. License: AGPL-3.0-or-later. `requires-python >= 3.9`.
-- CLI entry point: `epilepsy-scan = "epilepsy_warning.cli:main"` (see `pyproject.toml`).
+- The library's own `pyproject.toml` in the repo declares its runtime deps
+  (`imageio`, `imageio-ffmpeg` — which bundles its own ffmpeg binary, so no system ffmpeg
+  is needed — `numpy`, `Pillow`), license (`AGPL-3.0-or-later`), `requires-python`
+  (>= 3.9), and the `epilepsy-scan` CLI entry point (`epilepsy_warning.cli:main`). Read the
+  file for the exact pins instead of restating them here.
 
 `→ decision` (install): pin to an exact **commit SHA**, not `main`, for reproducible
 container builds:
@@ -428,24 +430,9 @@ Reference: https://docs.astral.sh/uv/guides/integration/docker/
   `ghcr.io/astral-sh/uv:python3.14-*` images). Copy the `uv` binary from
   `ghcr.io/astral-sh/uv:<version>` and pin it (prefer a SHA256 for reproducible builds).
 - **Python** — 3.14 (the project target); uv fetches a managed copy if the host lacks it.
-- **Deps before the project** (intermediate layers) for cache efficiency:
-
-  ```dockerfile
-  FROM python:3.14-slim AS builder
-  COPY --from=ghcr.io/astral-sh/uv:<version> /uv /uvx /bin/
-  WORKDIR /app
-  ENV UV_COMPILE_BYTECODE=1
-  RUN uv sync --frozen --no-install-project            # deps only (uv.lock mounted as cache)
-  COPY . /app
-  RUN uv sync --locked --no-editable                   # project, non-editable
-
-  FROM python:3.14-slim
-  COPY --from=builder /app/.venv /app/.venv            # carry the env, not the source
-  WORKDIR /app
-  ENV DATA_DIR=/app/data
-  RUN mkdir -p "$DATA_DIR"
-  CMD ["uv", "run", "python", "-m", "ewa_bot"]
-  ```
+- **Deps before the project** (intermediate layers) for cache efficiency — the concrete
+  multi-stage build is in the root `Dockerfile` (see `06_run.md` §5.2); the principle is a
+  deps-only sync first, then copy the project and sync again.
 
 - `.dockerignore` must exclude `.venv/` (platform-specific; rebuilt in the image).
 - **Persistence** — mount one volume at the data dir so per-guild JSON config +

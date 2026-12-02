@@ -43,13 +43,15 @@ Full context: `docs/plan/00_init.md`. Authoritative decisions: `04_architecture.
 
 ## Dependencies
 
-- **`discord.py >= 2.6.0`** — framework (slash commands, gateway delivery, HTTP fetches).
-  `>=2.6.0` is the floor: **Components v2** (`discord.ui.LayoutView`) landed there. Target
-  the latest 2.7.x.
+Declared in `pyproject.toml` (dependencies + the `[[tool.uv.sources]]` git pin — see
+`06_run.md` §2). Key constraints worth remembering here:
+
+- **`discord.py`** — framework (slash commands, gateway delivery, HTTP fetches). The pinned
+  floor is the earliest build exposing **Components v2** (`discord.ui.LayoutView`); the exact
+  pin is in `pyproject.toml`.
 - **`epilepsy-warning`** — the only detection engine. **Not on PyPI** (Cloudflare challenge);
-  installed from a **pinned GitHub commit**:
-  `5dafb75793ec14bf9b0ac69c00be75874353e109` (`==0.2.0`, Apache-2.0). Keep the version pin and
-  the `rev` together — one logical pin.
+  installed from a **pinned GitHub commit** (`[[tool.uv.sources]]`). Keep the version pin and
+  the `rev` together — one logical pin, both in `pyproject.toml`.
 
 ## Framework rules (non-negotiable)
 
