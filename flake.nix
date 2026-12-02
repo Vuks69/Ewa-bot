@@ -189,7 +189,7 @@
                     "network-online.target"
                     "local-fs.target"
                   ];
-                  wantedby = [ "multi-user.target" ];
+                  wantedBy = [ "multi-user.target" ];
 
                   serviceConfig = {
                     ExecStart = lib.getExe ewa;
