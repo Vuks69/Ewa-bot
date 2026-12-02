@@ -13,11 +13,11 @@ dependencies = [
     "discord.py>=2.6.0",
     # Detection engine. NOT on PyPI; installed from a pinned GitHub commit so builds are reproducible.
     # Version pinned to match the pinned rev; bump both together.
-    "epilepsy-warning==0.2.0",
+    "epilepsy-warning==0.3.0",
 ]
 
 [tool.uv.sources]
-epilepsy-warning = { git = "https://github.com/Vuks69/epilepsy-warning", rev = "5dafb75793ec14bf9b0ac69c00be75874353e109" }
+epilepsy-warning = { git = "https://github.com/Vuks69/epilepsy-warning", rev = "61ac7c109e5b8558a88b9dee168fbe8c08190ebf" }
 
 [project.scripts]
 ewa = "ewa_bot.main:main"

@@ -55,15 +55,15 @@
           ps = pkgs.python314Packages;
           epwSrc = pkgs.fetchgit {
             url = "https://github.com/Vuks69/epilepsy-warning";
-            rev = "5dafb75793ec14bf9b0ac69c00be75874353e109";
+            rev = "61ac7c109e5b8558a88b9dee168fbe8c08190ebf";
             # Regenerate after changing the rev: set to lib.fakeHash, nix build, copy the
             # value the build reports. A wrong hash fails the build instead of fetching.
-            sha256 = "sha256-1pitCd/wgC1vkuMDFl32+/ryQ5VSAakYlOh76dUWmok=";
+            sha256 = "sha256-mJs/xLjgLApxHCKnS/DPgKPE694u1FekQWhFt2/5jUo=";
           };
         in
         ps.buildPythonPackage {
           pname = "epilepsy-warning";
-          version = "0.2.0";
+          version = "0.3.0";
           inherit epwSrc;
           src = epwSrc;
           # epilepsy-warning ships its own pyproject (hatchling) with no build-system

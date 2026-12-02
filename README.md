@@ -51,7 +51,7 @@ ewa_bot/
 
 - Python **3.14** (managed by `uv`).
 - `discord.py >= 2.6.0` (Components v2) — PyPI.
-- `epilepsy-warning == 0.2.0` — **not on PyPI**; installed from a pinned GitHub
+- `epilepsy-warning == 0.3.0` — **not on PyPI**; installed from a pinned GitHub
   commit via `[[tool.uv.sources]]` (`pyproject.toml`).
 
 ## Local run
